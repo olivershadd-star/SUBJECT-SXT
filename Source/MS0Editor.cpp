@@ -450,23 +450,23 @@ struct MS0Editor::Content : public juce::Component
         m->setBounds (772, 334, 80, 22);
         monoAtt = std::make_unique<APVTS::ButtonAttachment> (apvts, "mono", *m);
         const char* a[][2] = { { "detune", "DESACCORD" }, { "spread", "STEREO" }, { "uniBlend", "BLEND" }, { "glide", "GLIDE" } };
-        knob ("detune", "DESACCORD", 612, 362, 3);
-        knob ("spread", "STEREO", 672, 362, 3);
-        knob ("uniBlend", "BLEND", 732, 362, 3);
-        knob ("glide", "GLIDE", 792, 362, 3);
+        knob ("detune", "DESACCORD", 606, 362, 3);
+        knob ("spread", "STEREO", 662, 362, 3);
+        knob ("uniBlend", "BLEND", 718, 362, 3);
+        knob ("glide", "GLIDE", 774, 362, 3);
         (void) a;
-        knob ("unison", "VOIX", 842, 362, 3);
+        knob ("unison", "VOIX", 830, 362, 3);
     }
 
     void buildInsert()
     {
         panels.push_back ({ { 900, 308, 292, 146 }, "INSERT  /  TIMBRE", 5 });
         combo ("distType", 908, 334, 140);
-        knob ("distAmt", "QUANTITE", 908, 362, 5);
-        knob ("distMix", "MIX", 968, 362, 5);
-        knob ("tbAmt", "TIMBRE", 1028, 362, 5);
-        knob ("tbDecay", "DUREE", 1088, 362, 5);
-        knob ("tbEnd", "FIN", 1148 - 4, 362, 5);
+        knob ("distAmt", "QUANTITE", 904, 362, 5);
+        knob ("distMix", "MIX", 960, 362, 5);
+        knob ("tbAmt", "TIMBRE", 1016, 362, 5);
+        knob ("tbDecay", "DUREE", 1072, 362, 5);
+        knob ("tbEnd", "FIN", 1128, 362, 5);
     }
 
     void buildHeader()
