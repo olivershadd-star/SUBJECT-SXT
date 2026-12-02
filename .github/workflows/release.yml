@@ -22,20 +22,20 @@ jobs:
         shell: bash
         run: |
           V="${{ github.event.inputs.version }}"
-          D="MS1-v$V-Windows"
+          D="MS0-v$V-Windows"
           mkdir -p "$D"
-          cp -r build/MS1_artefacts/Release/VST3/MS1.vst3 "$D/"
-          cp build/MS1_artefacts/Release/Standalone/MS1.exe "$D/MS1-Standalone.exe" || true
+          cp -r build/MS0_artefacts/Release/VST3/MS0.vst3 "$D/"
+          cp build/MS0_artefacts/Release/Standalone/MS0.exe "$D/MS0-Standalone.exe" || true
           cat > "$D/LISEZ-MOI.txt" <<'TXT'
-          MS1 - synthe a table d'onde - ANKS Labs (gratuit)
+          MS0 - synthe a table d'onde - ANKS Labs (gratuit)
 
           INSTALLATION (VST3, Windows 64 bits)
-          1. Copie le dossier "MS1.vst3" dans :
+          1. Copie le dossier "MS0.vst3" dans :
              C:\Program Files\Common Files\VST3
           2. Dans Ableton : Preferences > Plug-ins > Rescan.
-          3. MS1 apparait dans Plug-ins > VST3 > ANKS Labs.
+          3. MS0 apparait dans Plug-ins > VST3 > ANKS Labs.
 
-          Sans hote : lance MS1-Standalone.exe.
+          Sans hote : lance MS0-Standalone.exe.
           TXT
           7z a "$D.zip" "$D" > /dev/null
       - name: Publier
@@ -44,5 +44,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ github.event.inputs.version }}"
-          gh release create "v$V" "MS1-v$V-Windows.zip" --title "MS1 v$V" --latest \
-            --notes "Telecharge **MS1-v$V-Windows.zip**, decompresse, puis suis LISEZ-MOI.txt. Build ${{ github.run_number }}."
+          gh release create "v$V" "MS0-v$V-Windows.zip" --title "MS0 v$V" --latest \
+            --notes "Telecharge **MS0-v$V-Windows.zip**, decompresse, puis suis LISEZ-MOI.txt. Build ${{ github.run_number }}."

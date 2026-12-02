@@ -2,6 +2,7 @@
 #include "WavetableData.h"
 #include "FactoryBank.h"
 #include "PluginEditor.h"
+#include "MS0Editor.h"
 
 //==============================================================================
 // Wavetables : 8 tables de 8 formes d'onde
@@ -3044,7 +3045,7 @@ void MonSyntheProcessor::setThemeHue (float hue, bool save)
 
 juce::AudioProcessorEditor* MonSyntheProcessor::createEditor()
 {
-    return new MonSyntheEditor (*this);
+    return new MS0Editor (*this);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

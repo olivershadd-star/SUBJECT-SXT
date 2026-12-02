@@ -21,6 +21,6 @@ jobs:
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
-          name: MS1-VST3-Windows
-          path: build/MS1_artefacts/Release/VST3/
+          name: MS0-VST3-Windows
+          path: build/MS0_artefacts/Release/VST3/
           if-no-files-found: error

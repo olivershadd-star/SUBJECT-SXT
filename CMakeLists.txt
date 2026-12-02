@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MS1 VERSION 1.2.0)
+project(MS0 VERSION 0.1.0)
 
 # Numéro de build (fourni par GitHub Actions) affiché dans le plugin
 set(MS1_BUILD 0 CACHE STRING "Numéro de build")
@@ -12,16 +12,16 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW ON)
 FetchContent_MakeAvailable(JUCE)
 
-juce_add_plugin(MS1
+juce_add_plugin(MS0
     COMPANY_NAME "ANKS Labs"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     PLUGIN_MANUFACTURER_CODE Anks
-    PLUGIN_CODE Ms01
+    PLUGIN_CODE Ms00
     FORMATS VST3 Standalone
-    PRODUCT_NAME "MS1")
+    PRODUCT_NAME "MS0")
 
-target_sources(MS1 PRIVATE
+target_sources(MS0 PRIVATE
     Source/PluginProcessor.h
     Source/PluginProcessor.cpp
     Source/PluginEditor.h
@@ -31,14 +31,15 @@ target_sources(MS1 PRIVATE
     Source/FxRack.h
     Source/FxRack.cpp
     Source/WavetableData.cpp
-    Source/TableLab.cpp)
+    Source/TableLab.cpp
+    Source/MS0Editor.cpp)
 
-target_compile_definitions(MS1 PUBLIC
+target_compile_definitions(MS0 PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
-target_link_libraries(MS1
+target_link_libraries(MS0
     PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp
@@ -55,7 +56,8 @@ target_sources(PresetCheck PRIVATE
     Source/FactoryBank.cpp
     Source/FxRack.cpp
     Source/WavetableData.cpp
-    Source/TableLab.cpp)
+    Source/TableLab.cpp
+    Source/MS0Editor.cpp)
 set_target_properties(PresetCheck PROPERTIES EXCLUDE_FROM_ALL TRUE)
 target_compile_definitions(PresetCheck PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(PresetCheck PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
@@ -69,7 +71,8 @@ target_sources(Snapshot PRIVATE
     Source/FactoryBank.cpp
     Source/FxRack.cpp
     Source/WavetableData.cpp
-    Source/TableLab.cpp)
+    Source/TableLab.cpp
+    Source/MS0Editor.cpp)
 set_target_properties(Snapshot PROPERTIES EXCLUDE_FROM_ALL TRUE)
 target_compile_definitions(Snapshot PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(Snapshot PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
@@ -83,7 +86,8 @@ target_sources(Diag PRIVATE
     Source/FactoryBank.cpp
     Source/FxRack.cpp
     Source/WavetableData.cpp
-    Source/TableLab.cpp)
+    Source/TableLab.cpp
+    Source/MS0Editor.cpp)
 set_target_properties(Diag PROPERTIES EXCLUDE_FROM_ALL TRUE)
 target_compile_definitions(Diag PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(Diag PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)

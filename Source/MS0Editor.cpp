@@ -1,0 +1,757 @@
+#include "MS0Editor.h"
+#include "FactoryBank.h"
+
+namespace
+{
+using APVTS = juce::AudioProcessorValueTreeState;
+
+// cible de modulation d'un parametre (memes numeros que la matrice du moteur) ; 0 = non modulable
+int targetFor (const juce::String& id)
+{
+    static const std::pair<const char*, int> map[] = {
+        { "position", 1 }, { "oscBPos", 2 }, { "cutoff", 3 }, { "resonance", 4 }, { "f2Cutoff", 21 }, { "f2Vowel", 22 },
+        { "detune", 6 }, { "oscBLevel", 7 }, { "drive", 8 }, { "modAmount", 11 }, { "warpAmtA", 14 }, { "warpAmtB", 15 },
+        { "fmAmount", 16 }, { "ringAmount", 17 }, { "distAmt", 18 }, { "noiseLevel", 19 }, { "fltEnvAmount", 10 },
+        { "lfoRate", 23 }, { "lfo2Rate", 24 }, { "oscALevel", 25 } };
+    for (const auto& m : map)
+        if (id == m.first)
+            return m.second;
+    return 0;
+}
+
+struct SrcDef { int src; const char* name; };
+const SrcDef kSources[] = {
+    { 1, "LFO 1" }, { 8, "LFO 2" }, { 14, "LFO 3" }, { 15, "LFO 4" }, { 2, "ENV MOD" }, { 3, "ENV FILTRE" }, { 13, "ENV PITCH" }, { 16, "DESSIN" }, { 7, "ALEA" },
+    { 9, "MACRO 1" }, { 10, "MACRO 2" }, { 11, "MACRO 3" }, { 12, "MACRO 4" }, { 4, "VELOCITE" }, { 5, "NOTE" }, { 6, "MOLETTE" }, { 17, "AFTERTOUCH" } };
+}
+
+//==============================================================================
+struct MS0Editor::KnobComp : public juce::Component, public juce::DragAndDropTarget
+{
+    KnobComp (APVTS& s, const juce::String& id, const juce::String& text, juce::Colour accent) : paramId (id), target (targetFor (id))
+    {
+        slider.setSliderStyle (juce::Slider::RotaryVerticalDrag);
+        slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.2f, juce::MathConstants<float>::pi * 2.8f, true);
+        slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
+        slider.setPopupDisplayEnabled (true, true, nullptr);
+        slider.addMouseListener (this, false);
+        addAndMakeVisible (slider);
+        label.setText (text, juce::dontSendNotification);
+        label.setJustificationType (juce::Justification::centred);
+        label.setInterceptsMouseClicks (false, false);
+        label.setColour (juce::Label::textColourId, Pal::dim);
+        label.setFont (Pal::mono (10.0f));
+        addAndMakeVisible (label);
+        attachment = std::make_unique<APVTS::SliderAttachment> (s, id, slider);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        label.setBounds (r.removeFromBottom (14));
+        slider.setBounds (r);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu() && onRightClick)
+            onRightClick (*this);
+    }
+
+    bool isInterestedInDragSource (const SourceDetails& d) override { return target > 0 && d.description.isInt(); }
+    void itemDragEnter (const SourceDetails&) override { hover = true; repaint(); }
+    void itemDragExit (const SourceDetails&) override  { hover = false; repaint(); }
+    void itemDropped (const SourceDetails& d) override
+    {
+        hover = false;
+        repaint();
+        if (onDropSource)
+            onDropSource ((int) d.description, target);
+    }
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (hover)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.9f));
+            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 6.0f, 2.0f);
+        }
+    }
+
+    juce::Slider slider;
+    juce::Label label;
+    std::unique_ptr<APVTS::SliderAttachment> attachment;
+    juce::String paramId;
+    int target = 0;
+    bool hover = false;
+    std::function<void (int, int)> onDropSource;
+    std::function<void (KnobComp&)> onRightClick;
+};
+
+//==============================================================================
+struct SourcePill : public juce::Component
+{
+    SourcePill (int s, const juce::String& n, juce::Colour c) : src (s), name (n), colour (c) {}
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (1.0f);
+        g.setColour (colour.withAlpha (isMouseOver() ? 0.55f : 0.30f));
+        g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (colour);
+        g.drawRoundedRectangle (r, 5.0f, 1.2f);
+        g.setColour (Pal::text);
+        g.setFont (Pal::mono (10.5f, true));
+        g.drawText (name, getLocalBounds(), juce::Justification::centred);
+    }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override  { repaint(); }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (e.getDistanceFromDragStart() < 4)
+            return;
+        if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor (this))
+            if (! c->isDragAndDropActive())
+                c->startDragging (src, this);
+    }
+    int src;
+    juce::String name;
+    juce::Colour colour;
+};
+
+//==============================================================================
+struct WaveView : public juce::Component
+{
+    WaveView (MonSyntheProcessor& p, bool b) : proc (p), forB (b) {}
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (r, 4.0f);
+        const int table = (int) proc.apvts.getRawParameterValue (forB ? "tableB" : "tableA")->load();
+        const float pos = proc.apvts.getRawParameterValue (forB ? "oscBPos" : "position")->load();
+        const auto accent = Pal::role (forB ? 4 : 0);
+        const auto& bank = proc.getBank();
+        const int N = 180, frames = 14;
+        auto inner = r.reduced (8.0f, 6.0f);
+        const float shiftY = inner.getHeight() * 0.42f, amp = inner.getHeight() * 0.30f;
+
+        auto drawFrame = [&] (float p, float yOff, float xOff, juce::Colour c, float thick)
+        {
+            juce::Path path;
+            for (int i = 0; i <= N; ++i)
+            {
+                const float v = bank.getSample (table, p, 0, (double) i / (double) N);
+                const float x = inner.getX() + xOff + (inner.getWidth() - 40.0f) * (float) i / (float) N;
+                const float y = inner.getY() + inner.getHeight() - 8.0f - yOff - juce::jlimit (-1.2f, 1.2f, v) * amp;
+                if (i == 0) path.startNewSubPath (x, y); else path.lineTo (x, y);
+            }
+            g.setColour (c);
+            g.strokePath (path, juce::PathStrokeType (thick));
+        };
+        for (int k = 0; k < frames; ++k)
+        {
+            const float f = (float) k / (float) (frames - 1);
+            drawFrame (f, shiftY * f * 0.9f, 36.0f * f, accent.withAlpha (0.22f), 1.0f);
+        }
+        drawFrame (pos, shiftY * pos * 0.9f, 36.0f * pos, accent.withAlpha (0.35f), 5.0f);
+        drawFrame (pos, shiftY * pos * 0.9f, 36.0f * pos, accent.brighter (0.4f), 1.8f);
+    }
+    MonSyntheProcessor& proc;
+    bool forB;
+};
+
+struct EnvView : public juce::Component
+{
+    EnvView (MonSyntheProcessor& p, juce::String a, juce::String d, juce::String s, juce::String rr, juce::Colour c)
+        : proc (p), ids { a, d, s, rr }, colour (c) {}
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (r, 4.0f);
+        auto v = [&] (int i) { return proc.apvts.getRawParameterValue (ids[(size_t) i])->load(); };
+        const float a = std::sqrt (juce::jmax (0.001f, v (0))), d = std::sqrt (juce::jmax (0.001f, v (1))), rl = std::sqrt (juce::jmax (0.001f, v (3)));
+        const float s = juce::jlimit (0.0f, 1.0f, v (2)), sus = 0.5f * (a + d + rl) * 0.4f + 0.12f;
+        const float tot = a + d + sus + rl;
+        auto in = r.reduced (6.0f);
+        auto X = [&] (float t) { return in.getX() + in.getWidth() * t / tot; };
+        auto Y = [&] (float l) { return in.getBottom() - in.getHeight() * l; };
+        juce::Path p;
+        p.startNewSubPath (X (0), Y (0));
+        p.lineTo (X (a), Y (1));
+        p.lineTo (X (a + d), Y (s));
+        p.lineTo (X (a + d + sus), Y (s));
+        p.lineTo (X (tot), Y (0));
+        g.setColour (colour.withAlpha (0.2f));
+        juce::Path fill (p); fill.closeSubPath();
+        g.fillPath (fill);
+        g.setColour (colour);
+        g.strokePath (p, juce::PathStrokeType (1.8f));
+    }
+    MonSyntheProcessor& proc;
+    std::array<juce::String, 4> ids;
+    juce::Colour colour;
+};
+
+struct FilterView : public juce::Component
+{
+    explicit FilterView (MonSyntheProcessor& p) : proc (p) {}
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (r, 4.0f);
+        auto* cp = proc.apvts.getParameter ("cutoff");
+        auto* rp = proc.apvts.getParameter ("resonance");
+        const float fc = cp->getValue(), q = rp->getValue();
+        const int type = (int) proc.apvts.getRawParameterValue ("filterType")->load();   // 0 LP12, 1 LP24, 2 HP, 3 BP
+        auto in = r.reduced (6.0f);
+        juce::Path p;
+        for (int i = 0; i <= 120; ++i)
+        {
+            const float x = (float) i / 120.0f, d = (x - fc) * 9.0f;
+            const float slope = type == 1 ? 2.0f : 1.0f;
+            float m;
+            if (type == 2)      m = d >= 0 ? 1.0f : std::exp (d * slope * 0.9f);
+            else if (type == 3) m = std::exp (-std::abs (d) * 0.8f);
+            else                m = d <= 0 ? 1.0f : std::exp (-d * slope * 0.9f);
+            m += q * 0.9f * std::exp (-d * d * 3.0f);
+            const float y = in.getBottom() - in.getHeight() * juce::jlimit (0.02f, 1.0f, m * 0.62f);
+            if (i == 0) p.startNewSubPath (in.getX(), y); else p.lineTo (in.getX() + in.getWidth() * x, y);
+        }
+        g.setColour (Pal::role (1));
+        g.strokePath (p, juce::PathStrokeType (2.0f));
+    }
+    MonSyntheProcessor& proc;
+};
+
+//==============================================================================
+struct MS0Editor::Content : public juce::Component
+{
+    struct Panel { juce::Rectangle<int> r; juce::String title; int role; };
+
+    Content (MonSyntheProcessor& p) : proc (p), apvts (p.apvts)
+    {
+        setLookAndFeel (nullptr);
+        buildHeader();
+        buildOsc (false, 8);
+        buildOsc (true, 352);
+        buildMixer();
+        buildFilters();
+        buildVoice();
+        buildInsert();
+        buildModulators();
+        buildFx();
+        setModTab (0);
+        setFxTab (0);
+    }
+
+    //------------------------------------------------------------ helpers
+    float raw (const juce::String& id) const { return apvts.getRawParameterValue (id)->load(); }
+
+    void setParam (const juce::String& id, float plain)
+    {
+        if (auto* q = apvts.getParameter (id))
+            q->setValueNotifyingHost (q->convertTo0to1 (plain));
+    }
+
+    KnobComp* knob (const juce::String& id, const juce::String& text, int x, int y, int role, std::vector<KnobComp*>* group = nullptr)
+    {
+        auto* k = new KnobComp (apvts, id, text, Pal::role (role));
+        knobs.add (k);
+        addAndMakeVisible (k);
+        k->setBounds (x, y, 60, 76);
+        k->onDropSource = [this] (int src, int target) { assignRoute (src, target); };
+        k->onRightClick = [this] (KnobComp& kc) { routeMenu (kc); };
+        if (group != nullptr) group->push_back (k);
+        return k;
+    }
+
+    juce::ComboBox* combo (const juce::String& id, int x, int y, int w, std::vector<juce::Component*>* group = nullptr)
+    {
+        auto* c = new juce::ComboBox();
+        combos.add (c);
+        if (auto* cp = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (id)))
+            c->addItemList (cp->choices, 1);
+        addAndMakeVisible (c);
+        c->setBounds (x, y, w, 22);
+        comboAtt.push_back (std::make_unique<APVTS::ComboBoxAttachment> (apvts, id, *c));
+        if (group != nullptr) group->push_back (c);
+        return c;
+    }
+
+    juce::TextButton* button (const juce::String& text, int x, int y, int w, int h, std::function<void()> fn)
+    {
+        auto* b = new juce::TextButton (text);
+        buttons.add (b);
+        addAndMakeVisible (b);
+        b->setBounds (x, y, w, h);
+        b->onClick = std::move (fn);
+        return b;
+    }
+
+    //------------------------------------------------------------ routes de modulation
+    static constexpr int numSlots = SynthVoice::numMixSlots;
+
+    void assignRoute (int src, int target)
+    {
+        int free = -1;
+        for (int s = 1; s <= numSlots; ++s)
+        {
+            const juce::String n = "mx" + juce::String (s);
+            const int ss = (int) raw (n + "Src"), dd = (int) raw (n + "Dst");
+            if (ss == src && dd == target && std::abs (raw (n + "Amt")) > 0.001f) { setParam (n + "Amt", 0.5f); repaint(); return; }
+            if (free < 0 && (ss == 0 || std::abs (raw (n + "Amt")) < 0.001f)) free = s;
+        }
+        if (free > 0)
+        {
+            const juce::String n = "mx" + juce::String (free);
+            setParam (n + "Src", (float) src);
+            setParam (n + "Dst", (float) target);
+            setParam (n + "Amt", 0.5f);
+        }
+        repaint();
+    }
+
+    void routeMenu (KnobComp& kc)
+    {
+        if (kc.target == 0)
+            return;
+        const auto names = MonSyntheProcessor::modSourceNames();
+        juce::PopupMenu menu;
+        menu.addSectionHeader ("MODULATION  " + MonSyntheProcessor::modTargetNames()[kc.target]);
+        static const float amts[] = { -1.0f, -0.75f, -0.5f, -0.25f, 0.25f, 0.5f, 0.75f, 1.0f };
+        for (int s = 1; s <= numSlots; ++s)
+        {
+            const juce::String n = "mx" + juce::String (s);
+            const int src = (int) raw (n + "Src");
+            if (src > 0 && (int) raw (n + "Dst") == kc.target && std::abs (raw (n + "Amt")) > 0.001f)
+            {
+                juce::PopupMenu sub;
+                for (int k = 0; k < 8; ++k)
+                    sub.addItem (1 + s * 100 + 1 + k, juce::String ((int) (amts[k] * 100)) + " %");
+                sub.addSeparator();
+                sub.addItem (1 + s * 100, "Retirer");
+                menu.addSubMenu (names[src] + "   " + juce::String ((int) (raw (n + "Amt") * 100)) + " %", sub);
+            }
+        }
+        juce::PopupMenu add;
+        for (const auto& sd : kSources)
+            add.addItem (5000 + sd.src, sd.name);
+        menu.addSubMenu ("Ajouter une source", add);
+        const int target = kc.target;
+        juce::Component::SafePointer<Content> safe (this);
+        menu.showMenuAsync (juce::PopupMenu::Options(), [safe, target] (int res)
+        {
+            if (safe == nullptr || res == 0) return;
+            auto* c = safe.getComponent();
+            if (res >= 5000) { c->assignRoute (res - 5000, target); return; }
+            const int s = (res - 1) / 100, code = (res - 1) % 100;
+            const juce::String n = "mx" + juce::String (s);
+            if (code == 0) { c->setParam (n + "Amt", 0.0f); c->setParam (n + "Src", 0.0f); }
+            else c->setParam (n + "Amt", amts[code - 1]);
+            c->repaint();
+        });
+    }
+
+    //------------------------------------------------------------ construction des modules
+    void tableButton (bool forB, int x, int y, int w)
+    {
+        const juce::String id = forB ? "tableB" : "tableA";
+        auto* b = button ("", x, y, w, 24, {});
+        tableButtons.add (b);
+        tableBtnForB.push_back (forB);
+        b->onClick = [this, id, b]
+        {
+            const auto names = WavetableBank::tableNames();
+            juce::PopupMenu menu;
+            for (int c = 0; c < tablelab::numCategories(); ++c)
+            {
+                juce::PopupMenu sub;
+                for (int t = 0; t < tablelab::numTables; ++t)
+                    if (juce::String (tablelab::info (t).category) == tablelab::categoryName (c))
+                        sub.addItem (1 + t, names[t], true, (int) raw (id) == t);
+                menu.addSubMenu (tablelab::categoryName (c), sub);
+            }
+            juce::PopupMenu ak;
+            for (int t = WavetableBank::numClassic; t < WavetableBank::numTables; ++t)
+                ak.addItem (1 + t, names[t], true, (int) raw (id) == t);
+            menu.addSubMenu ("AKWF (CC0)", ak);
+            juce::PopupMenu us;
+            for (int t = WavetableBank::numTables; t < WavetableBank::totalTables; ++t)
+                us.addItem (1 + t, names[t], true, (int) raw (id) == t);
+            menu.addSubMenu ("MES FICHIERS", us);
+            juce::Component::SafePointer<Content> safe (this);
+            menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (b), [safe, id] (int r)
+            {
+                if (safe != nullptr && r > 0) { safe->setParam (id, (float) (r - 1)); safe->refreshTexts(); }
+            });
+        };
+    }
+
+    void buildOsc (bool forB, int x0)
+    {
+        const int role = forB ? 4 : 0;
+        panels.push_back ({ { x0, 54, 340, 248 }, forB ? "OSCILLATEUR B" : "OSCILLATEUR A", role });
+        tableButton (forB, x0 + 8, 80, 200);
+        combo (forB ? "warpModeB" : "warpModeA", x0 + 214, 81, 118);
+        auto* w = new WaveView (proc, forB);
+        waves.add (w);
+        addAndMakeVisible (w);
+        w->setBounds (x0 + 8, 108, 324, 98);
+        const int y = 214;
+        knob (forB ? "oscBPos" : "position",  "POSITION", x0 + 6,   y, role);
+        knob (forB ? "warpAmtB" : "warpAmtA", "WARP",     x0 + 70,  y, role);
+        knob (forB ? "oscBOct" : "oscAOct",   "OCTAVE",   x0 + 134, y, role);
+        knob (forB ? "oscBTune" : "oscATune", "ACCORD",   x0 + 198, y, role);
+        knob (forB ? "oscBLevel" : "oscALevel", "NIVEAU", x0 + 262, y, role);
+    }
+
+    void buildMixer()
+    {
+        panels.push_back ({ { 696, 54, 496, 248 }, "MIXEUR  /  FM  /  BRUIT", 2 });
+        combo ("noiseType", 704, 80, 130);
+        combo ("fmMode", 842, 80, 100);
+        combo ("phaseMode", 950, 80, 120);
+        const char* r1[][2] = { { "noiseLevel", "BRUIT" }, { "noiseTone", "TON" }, { "noiseDecay", "DECAY" }, { "subLevel", "SUB" },
+                                { "strLevel", "CORDE" }, { "strDecay", "DUREE" }, { "rsLevel", "RESO" }, { "rsDecay", "DUREE" } };
+        const char* r2[][2] = { { "fmAmount", "FM" }, { "fmRatio", "RATIO" }, { "fmEnv", "ENV FM" }, { "ringAmount", "RING" },
+                                { "amAmount", "AM" }, { "pitchEnvAmt", "ENV PITCH" }, { "pitchEnvDecay", "DUREE" }, { "oscPhase", "PHASE" } };
+        for (int i = 0; i < 8; ++i)
+        {
+            knob (r1[i][0], r1[i][1], 700 + i * 61, 108, 2);
+            knob (r2[i][0], r2[i][1], 700 + i * 61, 188, 2);
+        }
+    }
+
+    void buildFilters()
+    {
+        panels.push_back ({ { 8, 308, 592, 146 }, "FILTRES", 1 });
+        combo ("filterType", 16, 334, 150);
+        combo ("f2Type", 336, 334, 110);
+        combo ("f2Mode", 452, 334, 100);
+        const char* a[][2] = { { "cutoff", "COUPURE" }, { "resonance", "RESO" }, { "drive", "DRIVE" }, { "fltEnvAmount", "ENV" }, { "fltKey", "CLAVIER" } };
+        for (int i = 0; i < 5; ++i) knob (a[i][0], a[i][1], 16 + i * 60, 362, 1);
+        const char* b[][2] = { { "f2Cutoff", "COUPURE 2" }, { "f2Res", "RESO 2" }, { "f2Mix", "MIX 2" }, { "f2Vowel", "VOYELLE" } };
+        for (int i = 0; i < 4; ++i) knob (b[i][0], b[i][1], 336 + i * 60, 362, 1);
+        auto* fv = new FilterView (proc);
+        addAndMakeVisible (fv);
+        filterView.reset (fv);
+        fv->setBounds (172, 332, 158, 26);
+    }
+
+    void buildVoice()
+    {
+        panels.push_back ({ { 604, 308, 292, 146 }, "UNISON  /  VOIX", 3 });
+        combo ("uniMode", 612, 334, 150);
+        auto* m = new juce::ToggleButton ("MONO");
+        addAndMakeVisible (m);
+        toggles.add (m);
+        m->setBounds (772, 334, 80, 22);
+        monoAtt = std::make_unique<APVTS::ButtonAttachment> (apvts, "mono", *m);
+        const char* a[][2] = { { "detune", "DESACCORD" }, { "spread", "STEREO" }, { "uniBlend", "BLEND" }, { "glide", "GLIDE" } };
+        knob ("detune", "DESACCORD", 612, 362, 3);
+        knob ("spread", "STEREO", 672, 362, 3);
+        knob ("uniBlend", "BLEND", 732, 362, 3);
+        knob ("glide", "GLIDE", 792, 362, 3);
+        (void) a;
+        knob ("unison", "VOIX", 842, 362, 3);
+    }
+
+    void buildInsert()
+    {
+        panels.push_back ({ { 900, 308, 292, 146 }, "INSERT  /  TIMBRE", 5 });
+        combo ("distType", 908, 334, 140);
+        knob ("distAmt", "QUANTITE", 908, 362, 5);
+        knob ("distMix", "MIX", 968, 362, 5);
+        knob ("tbAmt", "TIMBRE", 1028, 362, 5);
+        knob ("tbDecay", "DUREE", 1088, 362, 5);
+        knob ("tbEnd", "FIN", 1148 - 4, 362, 5);
+    }
+
+    void buildHeader()
+    {
+        prevBtn = button ("<", 330, 12, 30, 26, [this] { stepPreset (-1); });
+        nextBtn = button (">", 700, 12, 30, 26, [this] { stepPreset (+1); });
+        presetBtn = button ("", 364, 12, 332, 26, [this] { presetMenu(); });
+        auto* ms = new juce::Slider (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
+        addAndMakeVisible (ms);
+        masterSlider.reset (ms);
+        ms->setBounds (820, 14, 160, 22);
+        ms->setColour (juce::Slider::trackColourId, Pal::role (0));
+        ms->setColour (juce::Slider::thumbColourId, Pal::role (0));
+        masterAtt = std::make_unique<APVTS::SliderAttachment> (apvts, "master", *ms);
+        combo ("quality", 1050, 13, 142);
+    }
+
+    void buildModulators()
+    {
+        panels.push_back ({ { 8, 460, 752, 312 }, "MODULATEURS    (glisse une source sur un potard)", 0 });
+        // source pills
+        int i = 0;
+        for (const auto& sd : kSources)
+        {
+            auto* pl = new SourcePill (sd.src, sd.name, Pal::role (sd.src == 9 || (sd.src >= 10 && sd.src <= 12) ? 4 : (sd.src == 1 || sd.src == 8 || sd.src == 14 || sd.src == 15) ? 0 : (sd.src == 2 || sd.src == 3 || sd.src == 13) ? 1 : 3));
+            pills.add (pl);
+            addAndMakeVisible (pl);
+            const int row = i < 9 ? 0 : 1, col = i < 9 ? i : i - 9;
+            pl->setBounds (16 + col * 82, 512 + row * 28, 78, 24);
+            ++i;
+        }
+        const char* tabs[] = { "ENVELOPPES", "LFO", "JEU" };
+        for (int t = 0; t < 3; ++t)
+            modTabBtn[t] = button (tabs[t], 16 + t * 92, 484, 88, 22, [this, t] { setModTab (t); });
+
+        // --- enveloppes
+        struct E { const char* a; const char* d; const char* s; const char* r; const char* name; int role; };
+        const E es[] = { { "attack", "decay", "sustain", "release", "VOLUME", 0 },
+                         { "fltAttack", "fltDecay", "fltSustain", "fltRelease", "FILTRE", 1 },
+                         { "modAttack", "modDecay", "modSustain", "modRelease", "MOD", 2 } };
+        for (int e = 0; e < 3; ++e)
+        {
+            const int x = 16 + e * 246;
+            auto* v = new EnvView (proc, es[e].a, es[e].d, es[e].s, es[e].r, Pal::role (es[e].role));
+            addAndMakeVisible (v);
+            envViews.add (v);
+            v->setBounds (x, 584, 238, 66);
+            modTabComps[0].push_back (v);
+            const char* nm[] = { "A", "D", "S", "R" };
+            const char* ids[] = { es[e].a, es[e].d, es[e].s, es[e].r };
+            for (int k = 0; k < 4; ++k)
+            {
+                auto* kc = knob (ids[k], nm[k], x + k * 59, 654, es[e].role);
+                modTabComps[0].push_back (kc);
+            }
+        }
+        modTabComps[0].push_back (knob ("modAmount", "QTE MOD", 700, 584, 2));
+        // --- LFO
+        const char* sh[] = { "lfoShape", "lfo2Shape", "lfo3Shape", "lfo4Shape" };
+        const char* sy[] = { "lfoSync", "lfo2Sync", "lfo3Sync", "lfo4Sync" };
+        const char* rt[] = { "lfoRate", "lfo2Rate", "lfo3Rate", "lfo4Rate" };
+        for (int l = 0; l < 4; ++l)
+        {
+            const int x = 16 + l * 184;
+            modTabComps[1].push_back (combo (sh[l], x, 590, 170));
+            modTabComps[1].push_back (combo (sy[l], x, 616, 170));
+            modTabComps[1].push_back (knob (rt[l], "VITESSE", x, 650, 0));
+            if (l == 0)
+            {
+                modTabComps[1].push_back (knob ("lfoDepth", "INTENSITE", x + 60, 650, 0));
+                modTabComps[1].push_back (knob ("lfoFade", "MONTEE", x + 120, 650, 0));
+            }
+        }
+        // --- jeu
+        const char* mc[][2] = { { "macro1", "MACRO 1" }, { "macro2", "MACRO 2" }, { "macro3", "MACRO 3" }, { "macro4", "MACRO 4" },
+                                { "velAmp", "VEL VOL" }, { "velFilter", "VEL FILTRE" }, { "ampKey", "NIV CLAVIER" }, { "bendRange", "BEND" } };
+        for (int i2 = 0; i2 < 8; ++i2)
+            modTabComps[2].push_back (knob (mc[i2][0], mc[i2][1], 16 + i2 * 80, 600, i2 < 4 ? 4 : 3));
+    }
+
+    void buildFx()
+    {
+        panels.push_back ({ { 764, 460, 428, 312 }, "EFFETS  /  SORTIE", 5 });
+        const char* tabs[] = { "CHORUS", "DELAY", "REVERB", "PHASER" };
+        for (int t = 0; t < 4; ++t)
+            fxTabBtn[t] = button (tabs[t], 772 + t * 76, 484, 72, 22, [this, t] { setFxTab (t); });
+        struct F { const char* id; const char* l; };
+        const std::vector<F> fx[4] = {
+            { { "chorusMix", "MIX" }, { "chorusRate", "VITESSE" }, { "chorusDepth", "PROFOND." }, { "chorusDelay", "DELAI" }, { "chorusFeedback", "FEEDBACK" } },
+            { { "delayMix", "MIX" }, { "delayTime", "TEMPS" }, { "delayFeedback", "FEEDBACK" }, { "delayLP", "AIGU" }, { "delayHP", "GRAVE" } },
+            { { "reverbMix", "MIX" }, { "reverbSize", "TAILLE" }, { "reverbDamp", "AMORTI" }, { "reverbPre", "PRE-DELAY" }, { "reverbLP", "AIGU" }, { "reverbHP", "GRAVE" } },
+            { { "phaserMix", "MIX" }, { "phaserRate", "VITESSE" }, { "phaserDepth", "PROFOND." }, { "phaserFeedback", "FEEDBACK" }, { "phaserCentre", "CENTRE" } } };
+        for (int t = 0; t < 4; ++t)
+        {
+            if (t == 1)
+            {
+                fxTabComps[1].push_back (combo ("delaySync", 772, 512, 100));
+                fxTabComps[1].push_back (combo ("delayMode", 880, 512, 120));
+            }
+            int i = 0;
+            for (const auto& f : fx[t])
+            {
+                fxTabComps[t].push_back (knob (f.id, f.l, 772 + (i % 6) * 66, 540, 5));
+                ++i;
+            }
+        }
+        panels.push_back ({ { 772, 626, 412, 140 }, "SORTIE", 3 });
+        const char* o[][2] = { { "compThresh", "COMP SEUIL" }, { "compRatio", "RATIO" }, { "compMix", "COMP MIX" }, { "width", "LARGEUR" }, { "eqOut", "EQ" }, { "limCeil", "LIMITEUR" } };
+        for (int i2 = 0; i2 < 6; ++i2)
+            knob (o[i2][0], o[i2][1], 776 + i2 * 66, 650, 3);
+    }
+
+    void setModTab (int t)
+    {
+        curModTab = t;
+        for (int i = 0; i < 3; ++i)
+            for (auto* c : modTabComps[i]) c->setVisible (i == t);
+        for (int i = 0; i < 3; ++i) modTabBtn[i]->setToggleState (i == t, juce::dontSendNotification);
+        repaint();
+    }
+    void setFxTab (int t)
+    {
+        curFxTab = t;
+        for (int i = 0; i < 4; ++i)
+            for (auto* c : fxTabComps[i]) c->setVisible (i == t);
+        for (int i = 0; i < 4; ++i) fxTabBtn[i]->setToggleState (i == t, juce::dontSendNotification);
+        repaint();
+    }
+
+    //------------------------------------------------------------ presets
+    void stepPreset (int d)
+    {
+        const int n = MonSyntheProcessor::getNumFactoryPresets();
+        if (n <= 0) return;
+        presetIdx = (presetIdx + d + n) % n;
+        proc.loadFactoryPreset (presetIdx);
+        refreshTexts();
+    }
+    void presetMenu()
+    {
+        juce::PopupMenu menu;
+        juce::StringArray cats;
+        for (int i = 0; i < MonSyntheProcessor::getNumFactoryPresets(); ++i)
+            cats.addIfNotAlreadyThere (MonSyntheProcessor::getFactoryPresetCategory (i));
+        for (const auto& c : cats)
+        {
+            juce::PopupMenu sub;
+            for (int i = 0; i < MonSyntheProcessor::getNumFactoryPresets(); ++i)
+                if (MonSyntheProcessor::getFactoryPresetCategory (i) == c)
+                    sub.addItem (1 + i, MonSyntheProcessor::getFactoryPresetName (i), true, i == presetIdx);
+            menu.addSubMenu (c, sub);
+        }
+        juce::Component::SafePointer<Content> safe (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetBtn), [safe] (int r)
+        {
+            if (safe != nullptr && r > 0) { safe->presetIdx = r - 1; safe->proc.loadFactoryPreset (r - 1); safe->refreshTexts(); }
+        });
+    }
+
+    void refreshTexts()
+    {
+        const auto names = WavetableBank::tableNames();
+        for (int i = 0; i < tableButtons.size(); ++i)
+            tableButtons[i]->setButtonText (names[juce::jlimit (0, names.size() - 1, (int) raw (tableBtnForB[(size_t) i] ? "tableB" : "tableA"))]);
+        const int n = MonSyntheProcessor::getNumFactoryPresets();
+        presetBtn->setButtonText (n > 0 ? MonSyntheProcessor::getFactoryPresetName (juce::jlimit (0, n - 1, presetIdx)) : juce::String ("---"));
+        repaint();
+    }
+
+    //------------------------------------------------------------ dessin
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (Pal::bg);
+        g.setColour (Pal::text);
+        g.setFont (Pal::mono (30.0f, true));
+        g.drawText ("MS0", 16, 6, 120, 38, juce::Justification::centredLeft);
+        g.setFont (Pal::mono (10.0f));
+        g.setColour (Pal::dim);
+        g.drawText ("ANKS Labs", 16, 34, 120, 12, juce::Justification::centredLeft);
+        g.drawText ("VOLUME", 820, 2, 160, 12, juce::Justification::centredLeft);
+        for (const auto& p : panels)
+        {
+            g.setColour (Pal::panel);
+            g.fillRoundedRectangle (p.r.toFloat(), 6.0f);
+            g.setColour (Pal::role (p.role).withAlpha (0.55f));
+            g.drawRoundedRectangle (p.r.toFloat().reduced (0.5f), 6.0f, 1.0f);
+            g.setColour (Pal::role (p.role));
+            g.setFont (Pal::mono (11.0f, true));
+            g.drawText (p.title, p.r.getX() + 10, p.r.getY() + 4, p.r.getWidth() - 20, 16, juce::Justification::centredLeft);
+        }
+    }
+
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        for (auto* k : knobs)
+        {
+            if (! k->isVisible() || k->target == 0)
+                continue;
+            float total = 0.0f;
+            for (int s = 1; s <= numSlots; ++s)
+            {
+                const juce::String n = "mx" + juce::String (s);
+                if ((int) raw (n + "Src") > 0 && (int) raw (n + "Dst") == k->target)
+                    total += raw (n + "Amt");
+            }
+            if (std::abs (total) < 0.001f)
+                continue;
+            auto& sl = k->slider;
+            const auto b = sl.getBounds().toFloat() + k->getPosition().toFloat();
+            const float rad = juce::jmin (b.getWidth(), b.getHeight()) * 0.5f - 1.0f;
+            const float a0 = juce::MathConstants<float>::pi * 1.2f, a1 = juce::MathConstants<float>::pi * 2.8f;
+            const float pos = (float) sl.valueToProportionOfLength (sl.getValue());
+            const float from = a0 + (a1 - a0) * pos;
+            const float to = a0 + (a1 - a0) * juce::jlimit (0.0f, 1.0f, pos + total * 0.5f);
+            juce::Path p;
+            p.addCentredArc (b.getCentreX(), b.getCentreY(), rad, rad, 0.0f, juce::jmin (from, to), juce::jmax (from, to), true);
+            g.setColour (juce::Colours::white.withAlpha (0.9f));
+            g.strokePath (p, juce::PathStrokeType (2.6f));
+        }
+    }
+
+    //------------------------------------------------------------ membres
+    MonSyntheProcessor& proc;
+    APVTS& apvts;
+    std::vector<Panel> panels;
+    juce::OwnedArray<KnobComp> knobs;
+    juce::OwnedArray<juce::ComboBox> combos;
+    juce::OwnedArray<juce::TextButton> buttons;
+    juce::OwnedArray<juce::ToggleButton> toggles;
+    juce::OwnedArray<SourcePill> pills;
+    juce::OwnedArray<WaveView> waves;
+    juce::OwnedArray<EnvView> envViews;
+    juce::Array<juce::TextButton*> tableButtons;
+    std::vector<bool> tableBtnForB;
+    std::vector<std::unique_ptr<APVTS::ComboBoxAttachment>> comboAtt;
+    std::unique_ptr<APVTS::ButtonAttachment> monoAtt;
+    std::unique_ptr<APVTS::SliderAttachment> masterAtt;
+    std::unique_ptr<juce::Slider> masterSlider;
+    std::unique_ptr<FilterView> filterView;
+    juce::TextButton *prevBtn = nullptr, *nextBtn = nullptr, *presetBtn = nullptr;
+    juce::TextButton* modTabBtn[3] {};
+    juce::TextButton* fxTabBtn[4] {};
+    std::vector<juce::Component*> modTabComps[3], fxTabComps[4];
+    int curModTab = 0, curFxTab = 0, presetIdx = 0;
+};
+
+//==============================================================================
+MS0Editor::MS0Editor (MonSyntheProcessor& p) : juce::AudioProcessorEditor (p), proc (p)
+{
+    Pal::update (0.52f);
+    laf.refreshColours();
+    setLookAndFeel (&laf);
+    content = std::make_unique<Content> (p);
+    content->setLookAndFeel (&laf);
+    addAndMakeVisible (*content);
+    content->refreshTexts();
+    setResizable (true, true);
+    setResizeLimits (W / 2, H / 2, W * 2, H * 2);
+    getConstrainer()->setFixedAspectRatio ((double) W / (double) H);
+    setSize (W, H);
+    startTimerHz (15);
+}
+
+MS0Editor::~MS0Editor()
+{
+    stopTimer();
+    content->setLookAndFeel (nullptr);
+    setLookAndFeel (nullptr);
+}
+
+void MS0Editor::paint (juce::Graphics& g) { g.fillAll (Pal::bg); }
+
+void MS0Editor::resized()
+{
+    content->setBounds (0, 0, W, H);
+    content->setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) W));
+}
+
+void MS0Editor::timerCallback()
+{
+    content->refreshTexts();
+}
+
+void MS0Editor::showTabForSnapshot (int modTab, int fxTab)
+{
+    content->setModTab (modTab);
+    content->setFxTab (fxTab);
+}

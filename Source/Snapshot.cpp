@@ -1,6 +1,6 @@
 // Outil : génère des captures de l'interface (sans fenêtre) pour la documentation
 #include "PluginProcessor.h"
-#include "PluginEditor.h"
+#include "MS0Editor.h"
 
 int main()
 {
@@ -38,14 +38,14 @@ int main()
                            { "timbre.png", find ("Lame Acier"), 30 } };
 
     std::unique_ptr<juce::AudioProcessorEditor> base (proc.createEditor());
-    auto* ed = dynamic_cast<MonSyntheEditor*> (base.get());
+    auto* ed = dynamic_cast<MS0Editor*> (base.get());
     if (ed == nullptr)
         return 1;
 
     for (const auto& s : shots)
     {
         proc.loadFactoryPreset (s.preset);
-        ed->showMenuForSnapshot (s.menu);
+        ed->showTabForSnapshot (s.menu % 3, s.menu % 4);
         ed->resized();
 
         // on joue une note pour remplir oscilloscope et spectre, et on laisse l'interface rattraper les paramètres
