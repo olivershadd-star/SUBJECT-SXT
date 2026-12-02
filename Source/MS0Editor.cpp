@@ -481,7 +481,10 @@ struct MS0Editor::Content : public juce::Component
         ms->setColour (juce::Slider::trackColourId, Pal::role (0));
         ms->setColour (juce::Slider::thumbColourId, Pal::role (0));
         masterAtt = std::make_unique<APVTS::SliderAttachment> (apvts, "master", *ms);
-        combo ("quality", 1050, 13, 142);
+        const char* sz[] = { "P", "M", "G" };
+        for (int i = 0; i < 3; ++i)
+            button (sz[i], 990 + i * 28, 13, 26, 24, [this, i] { if (onSize) onSize (i == 0 ? 0.65f : i == 1 ? 0.85f : 1.0f); });
+        combo ("quality", 1080, 13, 112);
     }
 
     void buildModulators()
@@ -711,6 +714,7 @@ struct MS0Editor::Content : public juce::Component
     juce::TextButton* fxTabBtn[4] {};
     std::vector<juce::Component*> modTabComps[3], fxTabComps[4];
     int curModTab = 0, curFxTab = 0, presetIdx = 0;
+    std::function<void (float)> onSize;
 };
 
 //==============================================================================
@@ -723,10 +727,20 @@ MS0Editor::MS0Editor (MonSyntheProcessor& p) : juce::AudioProcessorEditor (p), p
     content->setLookAndFeel (&laf);
     addAndMakeVisible (*content);
     content->refreshTexts();
+    const juce::File sizeFile = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("ANKS Labs/MS0size.txt");
+    float s0 = 0.65f;
+    if (sizeFile.existsAsFile())
+        s0 = juce::jlimit (0.4f, 1.6f, sizeFile.loadFileAsString().getFloatValue());
+    content->onSize = [this, sizeFile] (float s)
+    {
+        sizeFile.getParentDirectory().createDirectory();
+        sizeFile.replaceWithText (juce::String (s));
+        setSize ((int) (W * s), (int) (H * s));
+    };
     setResizable (true, true);
-    setResizeLimits (W / 2, H / 2, W * 2, H * 2);
+    setResizeLimits (W * 2 / 5, H * 2 / 5, W * 2, H * 2);
     getConstrainer()->setFixedAspectRatio ((double) W / (double) H);
-    setSize (W, H);
+    setSize ((int) (W * s0), (int) (H * s0));
     startTimerHz (15);
 }
 
