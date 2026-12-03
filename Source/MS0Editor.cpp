@@ -22,7 +22,7 @@ int targetFor (const juce::String& id)
 struct SrcDef { int src; const char* name; };
 const SrcDef kSources[] = {
     { 1, "LFO 1" }, { 8, "LFO 2" }, { 14, "LFO 3" }, { 15, "LFO 4" }, { 2, "ENV MOD" }, { 3, "ENV FILTRE" }, { 13, "ENV PITCH" }, { 16, "DESSIN" }, { 7, "ALEA" },
-    { 9, "MACRO 1" }, { 10, "MACRO 2" }, { 11, "MACRO 3" }, { 12, "MACRO 4" }, { 4, "VELOCITE" }, { 5, "NOTE" }, { 6, "MOLETTE" }, { 17, "AFTERTOUCH" } };
+    { 9, "MACRO 1" }, { 10, "MACRO 2" }, { 11, "MACRO 3" }, { 12, "MACRO 4" }, { 4, "VELOCITE" }, { 5, "NOTE" }, { 6, "MOLETTE" }, { 17, "AFTERTOUCH" }, { 18, "SEQ" } };
 }
 
 //==============================================================================
@@ -226,6 +226,126 @@ struct FilterView : public juce::Component
 };
 
 //==============================================================================
+// Grille du sequenceur : une rangee de declencheurs (on/off) + une voie editable (note, velocite, duree, proba, glisse, mod)
+struct SeqGrid : public juce::Component
+{
+    explicit SeqGrid (MonSyntheProcessor& p) : proc (p) {}
+
+    int lane = StepSequencerData::laneNote;
+    int page = 0;
+
+    int bars() const { return juce::jlimit (1, StepSequencerData::maxBars, (int) proc.apvts.getRawParameterValue ("seqBars")->load() + 1); }
+    int stepAt (int x) const { return page * 16 + juce::jlimit (0, 15, x * 16 / juce::jmax (1, getWidth())); }
+    static constexpr int trigH = 26, gap = 4;
+
+    void valueRange (int& lo, int& hi) const
+    {
+        StepSequencerData::laneRange (lane, lo, hi);
+        if (lane == StepSequencerData::laneNote) { lo = 36; hi = 84; }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto& sq = proc.sequencer;
+        const int w = getWidth(), h = getHeight(), colW = w / 16;
+        const int playing = proc.currentStep.load();
+        const int length = bars() * 16;
+        const auto accent = Pal::role (lane == 0 ? 0 : lane == 1 ? 1 : lane == 2 ? 2 : lane == 3 ? 3 : lane == 4 ? 4 : 5);
+        int lo = 0, hi = 1;
+        valueRange (lo, hi);
+
+        for (int i = 0; i < 16; ++i)
+        {
+            const int s = page * 16 + i;
+            const bool inLen = s < length, on = sq.on[(size_t) s].load();
+            const float dim = inLen ? 1.0f : 0.35f;
+            const int x = i * colW;
+            auto trig = juce::Rectangle<float> ((float) x + 2.0f, 1.0f, (float) colW - 4.0f, (float) trigH - 2.0f);
+            g.setColour (((i / 4) & 1 ? Pal::panel.brighter (0.25f) : Pal::panel.brighter (0.12f)).withAlpha (dim));
+            g.fillRoundedRectangle (trig, 4.0f);
+            if (on)
+            {
+                g.setColour (Pal::role (0).withAlpha (0.85f * dim));
+                g.fillRoundedRectangle (trig.reduced (3.0f), 3.0f);
+            }
+            if (s == playing)
+            {
+                g.setColour (juce::Colours::white);
+                g.drawRoundedRectangle (trig, 4.0f, 2.0f);
+            }
+
+            auto col = juce::Rectangle<float> ((float) x + 2.0f, (float) trigH + gap, (float) colW - 4.0f, (float) h - trigH - gap - 1.0f);
+            g.setColour (Pal::panel.darker (0.4f).withAlpha (dim));
+            g.fillRoundedRectangle (col, 3.0f);
+            const int v = sq.get (lane, s);
+            if (lane == StepSequencerData::laneSlide)
+            {
+                if (v)
+                {
+                    g.setColour (accent.withAlpha (0.9f * dim));
+                    g.fillEllipse (col.getCentreX() - 7.0f, col.getCentreY() - 7.0f, 14.0f, 14.0f);
+                }
+            }
+            else
+            {
+                const float f = juce::jlimit (0.0f, 1.0f, (float) (v - lo) / (float) juce::jmax (1, hi - lo));
+                auto bar = col.withTrimmedTop (col.getHeight() * (1.0f - f)).reduced (2.0f, 0.0f);
+                g.setColour (accent.withAlpha ((on ? 0.9f : 0.35f) * dim));
+                g.fillRoundedRectangle (bar, 2.0f);
+                g.setColour (Pal::text.withAlpha (dim));
+                g.setFont (Pal::mono (9.5f, true));
+                const juce::String txt = lane == StepSequencerData::laneNote ? juce::MidiMessage::getMidiNoteName (v, true, true, 3) : juce::String (v);
+                g.drawText (txt, col.toNearestInt().withHeight (13), juce::Justification::centred);
+            }
+        }
+    }
+
+    void apply (const juce::MouseEvent& e, bool first)
+    {
+        auto& sq = proc.sequencer;
+        const int s = stepAt (e.x);
+        if (first)
+        {
+            dragTrig = e.y < trigH;
+            dragVal = ! sq.on[(size_t) s].load();
+            dragSlide = ! sq.slide[(size_t) s].load();
+        }
+        if (dragTrig)
+        {
+            sq.on[(size_t) s] = dragVal;
+            ++sq.revision;
+        }
+        else if (lane == StepSequencerData::laneSlide)
+            sq.set (lane, s, dragSlide ? 1 : 0);
+        else
+        {
+            int lo = 0, hi = 1;
+            valueRange (lo, hi);
+            const float f = 1.0f - juce::jlimit (0.0f, 1.0f, (float) (e.y - trigH - gap) / (float) juce::jmax (1, getHeight() - trigH - gap - 1));
+            sq.set (lane, s, lo + (int) std::lround (f * (float) (hi - lo)));
+            if (lane == StepSequencerData::laneNote && ! sq.on[(size_t) s].load())
+                sq.on[(size_t) s] = true;
+        }
+        repaint();
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override { apply (e, true); }
+    void mouseDrag (const juce::MouseEvent& e) override { apply (e, false); }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wd) override
+    {
+        auto& sq = proc.sequencer;
+        const int s = stepAt (e.x);
+        const int dir = wd.deltaY > 0 ? 1 : -1;
+        const int unit = lane == StepSequencerData::laneNote ? (e.mods.isShiftDown() ? 12 : 1) : (e.mods.isShiftDown() ? 10 : 2);
+        sq.set (lane, s, sq.get (lane, s) + dir * unit);
+        repaint();
+    }
+
+    MonSyntheProcessor& proc;
+    bool dragTrig = false, dragVal = false, dragSlide = false;
+};
+
+//==============================================================================
 struct MS0Editor::Content : public juce::Component
 {
     struct Panel { juce::Rectangle<int> r; juce::String title; int role; };
@@ -241,7 +361,9 @@ struct MS0Editor::Content : public juce::Component
         buildVoice();
         buildInsert();
         buildModulators();
+        buildSeq();
         buildFx();
+        buildKeyboard();
         setModTab (0);
         setFxTab (0);
     }
@@ -485,6 +607,7 @@ struct MS0Editor::Content : public juce::Component
         for (int i = 0; i < 3; ++i)
             button (sz[i], 990 + i * 28, 13, 26, 24, [this, i] { if (onSize) onSize (i == 0 ? 0.65f : i == 1 ? 0.85f : 1.0f); });
         combo ("quality", 1080, 13, 112);
+        kbBtn = button ("CLAVIER", 738, 12, 76, 26, [this] { kbOn = ! kbOn; kbBtn->setToggleState (kbOn, juce::dontSendNotification); if (onKeyboard) onKeyboard (kbOn); });
     }
 
     void buildModulators()
@@ -494,15 +617,15 @@ struct MS0Editor::Content : public juce::Component
         int i = 0;
         for (const auto& sd : kSources)
         {
-            auto* pl = new SourcePill (sd.src, sd.name, Pal::role (sd.src == 9 || (sd.src >= 10 && sd.src <= 12) ? 4 : (sd.src == 1 || sd.src == 8 || sd.src == 14 || sd.src == 15) ? 0 : (sd.src == 2 || sd.src == 3 || sd.src == 13) ? 1 : 3));
+            auto* pl = new SourcePill (sd.src, sd.name, Pal::role (sd.src == 9 || (sd.src >= 10 && sd.src <= 12) ? 4 : (sd.src == 1 || sd.src == 8 || sd.src == 14 || sd.src == 15) ? 0 : (sd.src == 2 || sd.src == 3 || sd.src == 13) ? 1 : sd.src == 18 ? 5 : 3));
             pills.add (pl);
             addAndMakeVisible (pl);
             const int row = i < 9 ? 0 : 1, col = i < 9 ? i : i - 9;
             pl->setBounds (16 + col * 82, 512 + row * 28, 78, 24);
             ++i;
         }
-        const char* tabs[] = { "ENVELOPPES", "LFO", "JEU" };
-        for (int t = 0; t < 3; ++t)
+        const char* tabs[] = { "ENVELOPPES", "LFO", "JEU", "SEQ" };
+        for (int t = 0; t < 4; ++t)
             modTabBtn[t] = button (tabs[t], 16 + t * 92, 484, 88, 22, [this, t] { setModTab (t); });
 
         // --- enveloppes
@@ -585,9 +708,9 @@ struct MS0Editor::Content : public juce::Component
     void setModTab (int t)
     {
         curModTab = t;
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 4; ++i)
             for (auto* c : modTabComps[i]) c->setVisible (i == t);
-        for (int i = 0; i < 3; ++i) modTabBtn[i]->setToggleState (i == t, juce::dontSendNotification);
+        for (int i = 0; i < 4; ++i) modTabBtn[i]->setToggleState (i == t, juce::dontSendNotification);
         repaint();
     }
     void setFxTab (int t)
@@ -597,6 +720,131 @@ struct MS0Editor::Content : public juce::Component
             for (auto* c : fxTabComps[i]) c->setVisible (i == t);
         for (int i = 0; i < 4; ++i) fxTabBtn[i]->setToggleState (i == t, juce::dontSendNotification);
         repaint();
+    }
+
+    //------------------------------------------------------------ sequenceur
+    void buildSeq()
+    {
+        auto& tab = modTabComps[3];
+        auto addBtn = [&] (const juce::String& text, int x, int y, int w, int h, std::function<void()> fn)
+        {
+            auto* b = button (text, x, y, w, h, std::move (fn));
+            tab.push_back (b);
+            return b;
+        };
+
+        // ligne A : transport, tempo, vitesse, longueur, duree de note, motifs
+        playBtn = addBtn ("PLAY", 16, 580, 46, 24, {});
+        playBtn->setClickingTogglesState (true);
+        playBtn->setColour (juce::TextButton::buttonOnColourId, Pal::role (0));
+        playAtt = std::make_unique<APVTS::ButtonAttachment> (apvts, "seqOn", *playBtn);
+        recBtn = addBtn ("REC", 66, 580, 40, 24, {});
+        recBtn->setClickingTogglesState (true);
+        recBtn->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd0314a));
+        recAtt = std::make_unique<APVTS::ButtonAttachment> (apvts, "seqRec", *recBtn);
+
+        tempoSlider.reset (new juce::Slider (juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight));
+        tempoSlider->setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 22);
+        addAndMakeVisible (*tempoSlider);
+        tempoSlider->setBounds (112, 580, 138, 24);
+        tempoAtt = std::make_unique<APVTS::SliderAttachment> (apvts, "seqTempo", *tempoSlider);
+        tab.push_back (tempoSlider.get());
+        tab.push_back (combo ("seqRate", 256, 581, 62));
+        tab.push_back (combo ("seqBars", 322, 581, 96));
+        gateSlider.reset (new juce::Slider (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox));
+        addAndMakeVisible (*gateSlider);
+        gateSlider->setBounds (424, 580, 84, 24);
+        gateSlider->setPopupDisplayEnabled (true, true, nullptr);
+        gateAtt = std::make_unique<APVTS::SliderAttachment> (apvts, "seqGate", *gateSlider);
+        tab.push_back (gateSlider.get());
+        for (int i = 0; i < 8; ++i)
+        {
+            auto* b = addBtn (juce::String (i + 1), 520 + i * 28, 580, 26, 24, [this, i] { proc.sequencer.selectPattern (i); refreshTexts(); });
+            patBtn[i] = b;
+        }
+
+        // ligne B : voies, outils, pages
+        const char* lanes[] = { "NOTE", "VELO", "DUREE", "PROBA", "GLISSE", "MOD" };
+        for (int i = 0; i < 6; ++i)
+            laneBtn[i] = addBtn (lanes[i], 16 + i * 58, 610, 56, 22, [this, i] { stepGrid->lane = i; refreshTexts(); });
+        addBtn ("ALEA", 372, 610, 52, 22, [this] { randomizeLane(); });
+        addBtn ("VIDER", 426, 610, 52, 22, [this] { clearLane(); });
+        addBtn ("<", 480, 610, 30, 22, [this] { proc.sequencer.rotate (-1, seqLength()); });
+        addBtn (">", 512, 610, 30, 22, [this] { proc.sequencer.rotate (+1, seqLength()); });
+        addBtn ("COPIE", 546, 610, 52, 22, [this] { clip = proc.sequencer.snapshot(); hasClip = true; });
+        addBtn ("COLLE", 600, 610, 52, 22, [this] { if (hasClip) proc.sequencer.load (clip); });
+        for (int i = 0; i < 4; ++i)
+            pageBtn[i] = addBtn ("M" + juce::String (i + 1), 660 + i * 22, 610, 21, 22, [this, i] { stepGrid->page = i; refreshTexts(); });
+
+        stepGrid = std::make_unique<SeqGrid> (proc);
+        addAndMakeVisible (*stepGrid);
+        stepGrid->setBounds (16, 638, 704, 128);
+        tab.push_back (stepGrid.get());
+    }
+
+    int seqLength() const { return juce::jlimit (1, StepSequencerData::maxBars, (int) raw ("seqBars") + 1) * 16; }
+
+    void randomizeLane()
+    {
+        auto& sq = proc.sequencer;
+        juce::Random rng;
+        const int len = seqLength(), lane = stepGrid->lane;
+        static const int scale[] = { 0, 3, 5, 7, 10, 12 };
+        const int root = juce::jlimit (36, 60, sq.get (StepSequencerData::laneNote, 0));
+        for (int i = 0; i < len; ++i)
+        {
+            switch (lane)
+            {
+                case StepSequencerData::laneNote:
+                    sq.on[(size_t) i] = rng.nextInt (100) < 55;
+                    sq.set (lane, i, root + scale[rng.nextInt (6)] + (rng.nextInt (5) == 0 ? 12 : 0));
+                    break;
+                case StepSequencerData::laneVel:   sq.set (lane, i, 60 + rng.nextInt (68)); break;
+                case StepSequencerData::laneLen:   sq.set (lane, i, 20 + rng.nextInt (81)); break;
+                case StepSequencerData::laneProb:  { static const int p[] = { 100, 100, 75, 50 }; sq.set (lane, i, p[rng.nextInt (4)]); break; }
+                case StepSequencerData::laneSlide: sq.set (lane, i, rng.nextInt (100) < 20 ? 1 : 0); break;
+                default:                           sq.set (lane, i, rng.nextInt (101)); break;
+            }
+        }
+        ++sq.revision;
+    }
+
+    void clearLane()
+    {
+        auto& sq = proc.sequencer;
+        const int lane = stepGrid->lane;
+        for (int i = 0; i < StepSequencerData::maxSteps; ++i)
+        {
+            if (lane == StepSequencerData::laneNote)
+                sq.on[(size_t) i] = false;
+            else
+                sq.set (lane, i, StepSequencerData::laneDefault (lane));
+        }
+        ++sq.revision;
+    }
+
+    //------------------------------------------------------------ clavier a l'ecran
+    void buildKeyboard()
+    {
+        keyboard = std::make_unique<juce::MidiKeyboardComponent> (proc.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard);
+        keyboard->setAvailableRange (36, 96);
+        keyboard->setKeyWidth (24.0f);
+        keyboard->setLowestVisibleKey (36);
+        keyboard->setWantsKeyboardFocus (true);
+        keyboard->setColour (juce::MidiKeyboardComponent::whiteNoteColourId, Pal::text.withMultipliedBrightness (0.85f));
+        keyboard->setColour (juce::MidiKeyboardComponent::blackNoteColourId, Pal::bg.darker (0.4f));
+        keyboard->setColour (juce::MidiKeyboardComponent::keySeparatorLineColourId, Pal::line);
+        keyboard->setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, Pal::role (0).withAlpha (0.85f));
+        keyboard->setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, Pal::role (0).withAlpha (0.25f));
+        keyboard->setBounds (8, H + 4, W - 16, KB - 8);
+        addChildComponent (*keyboard);
+    }
+
+    void setKeyboardShown (bool shown)
+    {
+        keyboard->setVisible (shown);
+        if (shown)
+            keyboard->grabKeyboardFocus();
     }
 
     //------------------------------------------------------------ presets
@@ -634,6 +882,12 @@ struct MS0Editor::Content : public juce::Component
         const auto names = WavetableBank::tableNames();
         for (int i = 0; i < tableButtons.size(); ++i)
             tableButtons[i]->setButtonText (names[juce::jlimit (0, names.size() - 1, (int) raw (tableBtnForB[(size_t) i] ? "tableB" : "tableA"))]);
+        if (stepGrid != nullptr)
+        {
+            for (int i = 0; i < 6; ++i) laneBtn[i]->setToggleState (stepGrid->lane == i, juce::dontSendNotification);
+            for (int i = 0; i < 4; ++i) pageBtn[i]->setToggleState (stepGrid->page == i, juce::dontSendNotification);
+            for (int i = 0; i < 8; ++i) patBtn[i]->setToggleState (proc.sequencer.currentPattern() == i, juce::dontSendNotification);
+        }
         const int n = MonSyntheProcessor::getNumFactoryPresets();
         presetBtn->setButtonText (n > 0 ? MonSyntheProcessor::getFactoryPresetName (juce::jlimit (0, n - 1, presetIdx)) : juce::String ("---"));
         repaint();
@@ -659,6 +913,16 @@ struct MS0Editor::Content : public juce::Component
             g.setColour (Pal::role (p.role));
             g.setFont (Pal::mono (11.0f, true));
             g.drawText (p.title, p.r.getX() + 10, p.r.getY() + 4, p.r.getWidth() - 20, 16, juce::Justification::centredLeft);
+        }
+        if (curModTab == 3)
+        {
+            g.setColour (Pal::dim);
+            g.setFont (Pal::mono (8.5f));
+            g.drawText ("TEMPO", 112, 568, 100, 11, juce::Justification::centredLeft);
+            g.drawText ("PAS", 256, 568, 62, 11, juce::Justification::centredLeft);
+            g.drawText ("LONGUEUR", 322, 568, 96, 11, juce::Justification::centredLeft);
+            g.drawText ("DUREE NOTE", 424, 568, 90, 11, juce::Justification::centredLeft);
+            g.drawText ("MOTIF", 520, 568, 90, 11, juce::Justification::centredLeft);
         }
     }
 
@@ -710,11 +974,21 @@ struct MS0Editor::Content : public juce::Component
     std::unique_ptr<juce::Slider> masterSlider;
     std::unique_ptr<FilterView> filterView;
     juce::TextButton *prevBtn = nullptr, *nextBtn = nullptr, *presetBtn = nullptr;
-    juce::TextButton* modTabBtn[3] {};
+    juce::TextButton* modTabBtn[4] {};
     juce::TextButton* fxTabBtn[4] {};
-    std::vector<juce::Component*> modTabComps[3], fxTabComps[4];
+    std::vector<juce::Component*> modTabComps[4], fxTabComps[4];
     int curModTab = 0, curFxTab = 0, presetIdx = 0;
     std::function<void (float)> onSize;
+    std::function<void (bool)> onKeyboard;
+    static constexpr int KB = 72;
+    juce::TextButton *playBtn = nullptr, *recBtn = nullptr, *patBtn[8] {}, *laneBtn[6] {}, *pageBtn[4] {}, *kbBtn = nullptr;
+    std::unique_ptr<APVTS::ButtonAttachment> playAtt, recAtt;
+    std::unique_ptr<juce::Slider> tempoSlider, gateSlider;
+    std::unique_ptr<APVTS::SliderAttachment> tempoAtt, gateAtt;
+    std::unique_ptr<SeqGrid> stepGrid;
+    std::unique_ptr<juce::MidiKeyboardComponent> keyboard;
+    StepSequencerData::PatData clip;
+    bool hasClip = false, kbOn = false;
 };
 
 //==============================================================================
@@ -735,12 +1009,23 @@ MS0Editor::MS0Editor (MonSyntheProcessor& p) : juce::AudioProcessorEditor (p), p
     {
         sizeFile.getParentDirectory().createDirectory();
         sizeFile.replaceWithText (juce::String (s));
-        setSize ((int) (W * s), (int) (H * s));
+        setSize ((int) (W * s), (int) (contentH() * s));
     };
+    content->onKeyboard = [this] (bool shown)
+    {
+        kbShown = shown;
+        content->setKeyboardShown (shown);
+        getConstrainer()->setFixedAspectRatio ((double) W / (double) contentH());
+        setSize (getWidth(), (int) std::lround ((double) getWidth() * contentH() / W));
+    };
+    kbShown = proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone;      // sans hote : le clavier est affiche d'office
+    content->kbOn = kbShown;
+    content->kbBtn->setToggleState (kbShown, juce::dontSendNotification);
+    content->setKeyboardShown (kbShown);
     setResizable (true, true);
-    setResizeLimits (W * 2 / 5, H * 2 / 5, W * 2, H * 2);
-    getConstrainer()->setFixedAspectRatio ((double) W / (double) H);
-    setSize ((int) (W * s0), (int) (H * s0));
+    setResizeLimits (W * 2 / 5, (H + 72) * 2 / 5, W * 2, (H + 72) * 2);
+    getConstrainer()->setFixedAspectRatio ((double) W / (double) contentH());
+    setSize ((int) (W * s0), (int) (contentH() * s0));
     startTimerHz (15);
 }
 
@@ -755,7 +1040,7 @@ void MS0Editor::paint (juce::Graphics& g) { g.fillAll (Pal::bg); }
 
 void MS0Editor::resized()
 {
-    content->setBounds (0, 0, W, H);
+    content->setBounds (0, 0, W, contentH());
     content->setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) W));
 }
 
@@ -768,4 +1053,14 @@ void MS0Editor::showTabForSnapshot (int modTab, int fxTab)
 {
     content->setModTab (modTab);
     content->setFxTab (fxTab);
+}
+
+void MS0Editor::snapshotSetup (bool keyboard, int seqLane)
+{
+    kbShown = keyboard;
+    content->kbOn = keyboard;
+    content->kbBtn->setToggleState (keyboard, juce::dontSendNotification);
+    content->setKeyboardShown (keyboard);
+    content->stepGrid->lane = seqLane;
+    setSize (W, contentH());
 }

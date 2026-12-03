@@ -19,23 +19,12 @@ int main()
         return 0;
     };
 
-    const Shot shots[] = { { "osc.png", find ("Reese Propre"), 0 },
-                           { "fmringuni.png", find ("Cristal FM"), 24 },
-                           { "bruitcorde.png", find ("Pluie Acide"), 25 },
-                           { "pitchjeu.png", find ("FM Boisee"), 26 },
-                           { "filtre.png", find ("Reese Propre"), 7 },
-                           { "filtre2.png", find ("Respiration"), 8 },
-                           { "envflt.png", find ("Acide Rond"), 27 },
-                           { "lfo.png", find ("Wobble Large"), 12 },
-                           { "delay.png", find ("Lame Acier"), 18 },
-                           { "rack.png", find ("Usine Lointaine"), 22 },
-                           { "matrice.png", find ("Reese Propre"), 23 },
-                           { "eq.png", find ("Cristal FM"), 20 },
-                           { "dessin.png", find ("Lead Dessine"), 14 },
-                           { "master.png", find ("Reese Propre"), 21 },
-                           { "fmop.png", find ("Cristal FM"), 28 },
-                           { "modeuni.png", find ("Brume Choeur"), 29 },
-                           { "timbre.png", find ("Lame Acier"), 30 } };
+    const Shot shots[] = { { "osc.png", find ("Reese Marches"), 0 },
+                           { "lfo.png", find ("Choeur Lent"), 1 },
+                           { "jeu.png", find ("Verre Froid"), 2 },
+                           { "seq_note.png", find ("Rave Saw"), 3 },
+                           { "seq_mod.png", find ("Acide Plis"), 33 },
+                           { "seq_velo.png", find ("Stab Acide"), 13 } };
 
     std::unique_ptr<juce::AudioProcessorEditor> base (proc.createEditor());
     auto* ed = dynamic_cast<MS0Editor*> (base.get());
@@ -45,7 +34,10 @@ int main()
     for (const auto& s : shots)
     {
         proc.loadFactoryPreset (s.preset);
-        ed->showTabForSnapshot (s.menu % 3, s.menu % 4);
+        const int tab = s.menu % 10;
+        ed->snapshotSetup (tab == 3, s.menu / 10 == 3 ? 5 : s.menu == 13 ? 1 : 0);
+        ed->showTabForSnapshot (tab, tab % 4);
+        proc.apvts.getParameter ("seqOn")->setValueNotifyingHost (tab == 3 ? 1.0f : 0.0f);
         ed->resized();
 
         // on joue une note pour remplir oscilloscope et spectre, et on laisse l'interface rattraper les paramètres

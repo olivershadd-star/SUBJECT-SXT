@@ -441,6 +441,11 @@ StepSequencerData::StepSequencerData()
     {
         on[i] = false;
         note[i] = 48;
+        vel[i] = laneDefault (laneVel);
+        len[i] = laneDefault (laneLen);
+        prob[i] = laneDefault (laneProb);
+        slide[i] = 0;
+        mod[i] = 0;
     }
 
     // Petit motif de départ sur la première ligne
@@ -448,37 +453,172 @@ StepSequencerData::StepSequencerData()
         on[(size_t) s] = true;
     note[8] = 55;
     note[12] = 53;
+    for (auto& p : stored)
+        p = snapshot();
+}
+
+int StepSequencerData::laneDefault (int lane) noexcept
+{
+    switch (lane) { case laneVel: return 100; case laneLen: return 100; case laneProb: return 100; case laneNote: return 48; default: return 0; }
+}
+
+void StepSequencerData::laneRange (int lane, int& lo, int& hi) noexcept
+{
+    switch (lane)
+    {
+        case laneNote:  lo = 24; hi = 96; break;
+        case laneVel:   lo = 1;  hi = 127; break;
+        case laneLen:   lo = 5;  hi = 100; break;
+        case laneProb:  lo = 0;  hi = 100; break;
+        case laneSlide: lo = 0;  hi = 1; break;
+        default:        lo = 0;  hi = 100; break;
+    }
+}
+
+int StepSequencerData::get (int lane, int step) const noexcept
+{
+    const size_t i = (size_t) juce::jlimit (0, maxSteps - 1, step);
+    switch (lane)
+    {
+        case laneNote:  return note[i].load();
+        case laneVel:   return vel[i].load();
+        case laneLen:   return len[i].load();
+        case laneProb:  return prob[i].load();
+        case laneSlide: return slide[i].load();
+        default:        return mod[i].load();
+    }
+}
+
+void StepSequencerData::set (int lane, int step, int value) noexcept
+{
+    int lo = 0, hi = 1;
+    laneRange (lane, lo, hi);
+    const size_t i = (size_t) juce::jlimit (0, maxSteps - 1, step);
+    const int v = juce::jlimit (lo, hi, value);
+    switch (lane)
+    {
+        case laneNote:  note[i] = v; break;
+        case laneVel:   vel[i] = v; break;
+        case laneLen:   len[i] = v; break;
+        case laneProb:  prob[i] = v; break;
+        case laneSlide: slide[i] = v; break;
+        default:        mod[i] = v; break;
+    }
+    ++revision;
+}
+
+StepSequencerData::PatData StepSequencerData::snapshot() const
+{
+    PatData d;
+    for (size_t i = 0; i < (size_t) maxSteps; ++i)
+    {
+        d.on[i] = on[i].load() ? 1 : 0;
+        d.note[i] = note[i].load();  d.vel[i] = vel[i].load();  d.len[i] = len[i].load();
+        d.prob[i] = prob[i].load();  d.slide[i] = slide[i].load();  d.mod[i] = mod[i].load();
+    }
+    return d;
+}
+
+void StepSequencerData::load (const PatData& d)
+{
+    for (size_t i = 0; i < (size_t) maxSteps; ++i)
+    {
+        on[i] = d.on[i] != 0;
+        note[i] = juce::jlimit (24, 96, d.note[i]);  vel[i] = juce::jlimit (1, 127, d.vel[i]);
+        len[i] = juce::jlimit (5, 100, d.len[i]);    prob[i] = juce::jlimit (0, 100, d.prob[i]);
+        slide[i] = d.slide[i] != 0 ? 1 : 0;          mod[i] = juce::jlimit (0, 100, d.mod[i]);
+    }
+    ++revision;
+}
+
+void StepSequencerData::selectPattern (int index)
+{
+    index = juce::jlimit (0, numPatterns - 1, index);
+    stored[(size_t) cur.load()] = snapshot();
+    cur = index;
+    load (stored[(size_t) index]);
+}
+
+void StepSequencerData::rotate (int amount, int length)
+{
+    length = juce::jlimit (1, maxSteps, length);
+    auto d = snapshot();
+    auto rot = [&] (std::array<int, maxSteps>& a)
+    {
+        auto copy = a;
+        for (int i = 0; i < length; ++i)
+            a[(size_t) (((i + amount) % length + length) % length)] = copy[(size_t) i];
+    };
+    rot (d.on); rot (d.note); rot (d.vel); rot (d.len); rot (d.prob); rot (d.slide); rot (d.mod);
+    load (d);
+}
+
+static juce::String packInts (const std::array<int, StepSequencerData::maxSteps>& a)
+{
+    juce::StringArray s;
+    for (int v : a) s.add (juce::String (v));
+    return s.joinIntoString (",");
+}
+
+static void unpackInts (const juce::String& txt, std::array<int, StepSequencerData::maxSteps>& a, int fallback)
+{
+    const auto t = juce::StringArray::fromTokens (txt, ",", "");
+    for (int i = 0; i < StepSequencerData::maxSteps; ++i)
+        a[(size_t) i] = i < t.size() ? t[i].getIntValue() : fallback;
 }
 
 juce::ValueTree StepSequencerData::toValueTree() const
 {
-    juce::String bits;
-    juce::StringArray notes;
-
-    for (size_t i = 0; i < (size_t) maxSteps; ++i)
-    {
-        bits += on[i].load() ? "1" : "0";
-        notes.add (juce::String (note[i].load()));
-    }
-
+    stored[(size_t) cur.load()] = snapshot();
     juce::ValueTree t ("SEQ");
-    t.setProperty ("on", bits, nullptr);
-    t.setProperty ("notes", notes.joinIntoString (","), nullptr);
+    t.setProperty ("cur", cur.load(), nullptr);
+    for (int p = 0; p < numPatterns; ++p)
+    {
+        const auto& d = stored[(size_t) p];
+        juce::ValueTree v ("PAT");
+        v.setProperty ("idx", p, nullptr);
+        v.setProperty ("on", packInts (d.on), nullptr);
+        v.setProperty ("note", packInts (d.note), nullptr);
+        v.setProperty ("vel", packInts (d.vel), nullptr);
+        v.setProperty ("len", packInts (d.len), nullptr);
+        v.setProperty ("prob", packInts (d.prob), nullptr);
+        v.setProperty ("slide", packInts (d.slide), nullptr);
+        v.setProperty ("mod", packInts (d.mod), nullptr);
+        t.appendChild (v, nullptr);
+    }
     return t;
 }
 
 void StepSequencerData::fromValueTree (const juce::ValueTree& t)
 {
-    const auto bits = t["on"].toString();
-    const auto notes = juce::StringArray::fromTokens (t["notes"].toString(), ",", "");
-
-    for (int i = 0; i < maxSteps; ++i)
+    if (t.getNumChildren() == 0)                  // ancien format (une seule ligne on / notes)
     {
-        on[(size_t) i] = i < bits.length() && bits[i] == '1';
-        note[(size_t) i] = i < notes.size() ? juce::jlimit (24, 96, notes[i].getIntValue()) : 48;
+        const auto bits = t["on"].toString();
+        const auto notes = juce::StringArray::fromTokens (t["notes"].toString(), ",", "");
+        PatData d = snapshot();
+        for (int i = 0; i < maxSteps; ++i)
+        {
+            d.on[(size_t) i] = (i < bits.length() && bits[i] == '1') ? 1 : 0;
+            d.note[(size_t) i] = i < notes.size() ? juce::jlimit (24, 96, notes[i].getIntValue()) : 48;
+        }
+        load (d);
+        return;
     }
 
-    ++revision;
+    for (auto v : t)
+    {
+        const int p = juce::jlimit (0, numPatterns - 1, (int) v["idx"]);
+        auto& d = stored[(size_t) p];
+        unpackInts (v["on"].toString(), d.on, 0);
+        unpackInts (v["note"].toString(), d.note, 48);
+        unpackInts (v["vel"].toString(), d.vel, 100);
+        unpackInts (v["len"].toString(), d.len, 100);
+        unpackInts (v["prob"].toString(), d.prob, 100);
+        unpackInts (v["slide"].toString(), d.slide, 0);
+        unpackInts (v["mod"].toString(), d.mod, 0);
+    }
+    cur = juce::jlimit (0, numPatterns - 1, (int) t["cur"]);
+    load (stored[(size_t) cur.load()]);
 }
 
 //==============================================================================
@@ -496,8 +636,8 @@ static float lfoValue (int shape, double ph)
 }
 
 SynthVoice::SynthVoice (juce::AudioProcessorValueTreeState& state, const WavetableBank& wavetables,
-                        std::atomic<float>& modWheelRef, std::atomic<float>& pressureRef, std::atomic<double>& bpmRef)
-    : apvts (state), bank (wavetables), modWheel (modWheelRef), pressure (pressureRef), hostBpm (bpmRef)
+                        std::atomic<float>& modWheelRef, std::atomic<float>& pressureRef, std::atomic<float>& seqModRef, std::atomic<double>& bpmRef)
+    : apvts (state), bank (wavetables), modWheel (modWheelRef), pressure (pressureRef), seqMod (seqModRef), hostBpm (bpmRef)
 {
     for (int s = 0; s < numMixSlots; ++s)
     {
@@ -1114,13 +1254,14 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
             for (int j = 0; j < 4; ++j) drV[j] += a * (drT[j] - drV[j]);
         }
 
-        std::array<float, 18> src {};
+        seqModSm += 0.004f * (seqMod.load() - seqModSm);     // lissage ~5 ms : les marches de la voie MOD ne claquent pas
+        std::array<float, 19> src {};
         src[1] = lfo;  src[2] = mEnv;  src[3] = fEnv;  src[4] = velocity;
         src[5] = keyNorm;  src[6] = wheel;  src[7] = noteRandom;
         src[8] = lfo2;
         src[9] = macros[0];  src[10] = macros[1];  src[11] = macros[2];  src[12] = macros[3];
         src[13] = pitchEnvVal;
-        src[14] = lfo3;  src[15] = lfo4;  src[16] = drawVal;  src[17] = pressure.load();
+        src[14] = lfo3;  src[15] = lfo4;  src[16] = drawVal;  src[17] = pressure.load();  src[18] = seqModSm;
 
         std::array<float, 26> tgt {};
         for (int s = 0; s < numSlots; ++s)
@@ -1914,7 +2055,7 @@ MonSyntheProcessor::MonSyntheProcessor()
 
     synth.addSound (new SynthSound());
     for (int i = 0; i < 16; ++i)              // 16 voix de polyphonie (les queues longues des nappes en consomment beaucoup)
-        synth.addVoice (new SynthVoice (apvts, bank, modWheel, pressure, hostBpm));
+        synth.addVoice (new SynthVoice (apvts, bank, modWheel, pressure, seqMod, hostBpm));
 }
 
 void MonSyntheProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -2452,11 +2593,18 @@ void MonSyntheProcessor::generateSequencerMidi (juce::MidiBuffer& midi, int numS
             seqNote = -1;
         }
         currentStep = -1;
+        seqMod = 0.0f;
+        seqWasOn = false;
         return;
     }
 
     // Tempo et position : ceux de l'hôte s'il joue, sinon horloge interne
     double bpm = param ("seqTempo");
+    if (! seqWasOn)                          // PLAY vient d'etre active : on repart du premier pas
+    {
+        freeBeat = 0.0;
+        seqWasOn = true;
+    }
     double ppqStart = freeBeat;
 
     if (auto* ph = getPlayHead())
@@ -2526,17 +2674,42 @@ void MonSyntheProcessor::generateSequencerMidi (juce::MidiBuffer& midi, int numS
         currentStep = step;
 
         flushOff (offset);
-        if (seqNote >= 0)                       // note précédente encore tenue : on la coupe
-        {
-            midi.addEvent (juce::MidiMessage::noteOff (1, seqNote), offset);
-            seqNote = -1;
-        }
 
-        if (sequencer.on[(size_t) step])
+        const int pr = sequencer.prob[(size_t) step].load();
+        const bool fire = sequencer.on[(size_t) step].load() && (pr >= 100 || seqRng.nextInt (100) < pr);
+        seqMod = (float) sequencer.mod[(size_t) step].load() * 0.01f;      // voie MOD : source de modulation SEQ
+
+        if (fire)
         {
-            seqNote = sequencer.note[(size_t) step];
-            midi.addEvent (juce::MidiMessage::noteOn (1, seqNote, 0.8f), offset);
-            seqNoteOffAbs = base + offset + gateSamples;
+            const int newNote = sequencer.note[(size_t) step].load();
+            const float vel = (float) sequencer.vel[(size_t) step].load() / 127.0f;
+            const bool slideIn = sequencer.slide[(size_t) step].load() != 0 && seqNote >= 0 && seqNote != newNote;
+
+            if (slideIn)                         // glisse : la nouvelle note part avant la fin de l'ancienne (legato en mode mono)
+            {
+                midi.addEvent (juce::MidiMessage::noteOn (1, newNote, vel), offset);
+                midi.addEvent (juce::MidiMessage::noteOff (1, seqNote), offset);
+            }
+            else
+            {
+                if (seqNote >= 0)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, seqNote), offset);
+                midi.addEvent (juce::MidiMessage::noteOn (1, newNote, vel), offset);
+            }
+            seqNote = newNote;
+            const double lenFrac = (double) sequencer.len[(size_t) step].load() * 0.01;
+            const auto stepGate = (juce::int64) juce::jmax (1.0, gate * lenFrac * stepBeats * samplesPerBeat);
+            seqNoteOffAbs = base + offset + (sequencer.slide[(size_t) ((step + 1) % totalSteps)].load() != 0
+                                                 ? (juce::int64) (stepBeats * samplesPerBeat) + 4      // le pas suivant est lie : on tient jusqu'a lui
+                                                 : stepGate);
+        }
+        else if (seqNote >= 0)                  // pas sans note : l'ancienne note finit a son terme (flushOff), sinon on la coupe au pas suivant
+        {
+            if (seqNoteOffAbs - base > (juce::int64) offset)
+            {
+                midi.addEvent (juce::MidiMessage::noteOff (1, seqNote), offset);
+                seqNote = -1;
+            }
         }
     }
 
@@ -2939,7 +3112,7 @@ juce::StringArray MonSyntheProcessor::lfoSyncNames()
 juce::StringArray MonSyntheProcessor::modSourceNames()
 {
     return { "---", "LFO", "ENV MOD", "ENV FILTRE", "VELOCITE", "NOTE", "MOLETTE", "ALEA",
-             "LFO 2", "MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4", "ENV PITCH", "LFO 3", "LFO 4", "DESSIN", "AFTERTOUCH" };
+             "LFO 2", "MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4", "ENV PITCH", "LFO 3", "LFO 4", "DESSIN", "AFTERTOUCH", "SEQ" };
 }
 
 juce::StringArray MonSyntheProcessor::modTargetNames()

@@ -35,7 +35,11 @@ jobs:
           2. Dans Ableton : Preferences > Plug-ins > Rescan.
           3. MS0 apparait dans Plug-ins > VST3 > ANKS Labs.
 
-          Sans hote : lance MS0-Standalone.exe.
+          SANS HOTE (application autonome)
+          1. Lance MS0-Standalone.exe. Au premier lancement, ouvre le menu Options > Audio/MIDI
+             et choisis ta sortie audio (et ton clavier MIDI s'il y en a un).
+          2. Le clavier est affiche en bas (touches de l'ordinateur : A Z E R T... / Q S D F G...).
+          3. Onglet SEQ (panneau du bas a gauche) : bouton PLAY pour lancer le sequenceur.
           TXT
           7z a "$D.zip" "$D" > /dev/null
       - name: Publier

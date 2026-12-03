@@ -17,6 +17,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void showTabForSnapshot (int modTab, int fxTab);
+    void snapshotSetup (bool keyboard, int seqLane);      // outil de capture : clavier, voie affichee, taille pleine
 
     static constexpr int W = 1200, H = 780;
 
@@ -26,6 +27,9 @@ public:
 
 private:
     void timerCallback() override;
+
+    int contentH() const { return kbShown ? H + 72 : H; }
+    bool kbShown = false;
 
     MonSyntheProcessor& proc;
     CyberLookAndFeel laf;

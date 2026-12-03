@@ -232,15 +232,36 @@ struct StepSequencerData
     static constexpr int stepsPerBar = 16;
     static constexpr int maxBars = 4;
     static constexpr int maxSteps = stepsPerBar * maxBars;
+    static constexpr int numPatterns = 8;
+
+    // voies par pas : on, note, vel (1-127), len (5-100 % de la duree), prob (0-100 %), slide (0/1), mod (0-100 -> source SEQ)
+    enum Lane { laneNote = 0, laneVel, laneLen, laneProb, laneSlide, laneMod, numLanes };
+
+    struct PatData { std::array<int, maxSteps> on {}, note {}, vel {}, len {}, prob {}, slide {}, mod {}; };
 
     StepSequencerData();
 
     juce::ValueTree toValueTree() const;
     void fromValueTree (const juce::ValueTree&);
 
+    // lecture / ecriture d'une voie (l'interface et le thread audio partagent des atomiques)
+    int  get (int lane, int step) const noexcept;
+    void set (int lane, int step, int value) noexcept;
+    static int  laneDefault (int lane) noexcept;
+    static void laneRange (int lane, int& lo, int& hi) noexcept;
+
+    PatData snapshot() const;                  // motif courant -> valeurs
+    void load (const PatData&);                // valeurs -> motif courant
+    void selectPattern (int index);            // memorise le motif courant, charge l'autre
+    void rotate (int amount, int length);      // decale tout le motif courant
+    int  currentPattern() const noexcept { return cur.load(); }
+
     std::array<std::atomic<bool>, maxSteps> on;
     std::array<std::atomic<int>, maxSteps> note;
+    std::array<std::atomic<int>, maxSteps> vel, len, prob, slide, mod;
     std::atomic<int> revision { 0 };          // incrémenté à chaque modification (pour rafraîchir l'écran)
+    std::atomic<int> cur { 0 };
+    mutable std::array<PatData, numPatterns> stored;
 };
 
 //==============================================================================
@@ -259,7 +280,7 @@ public:
     static constexpr int numMixSlots = 12;
 
     SynthVoice (juce::AudioProcessorValueTreeState& state, const WavetableBank& wavetables,
-                std::atomic<float>& modWheelRef, std::atomic<float>& pressureRef, std::atomic<double>& bpmRef);
+                std::atomic<float>& modWheelRef, std::atomic<float>& pressureRef, std::atomic<float>& seqModRef, std::atomic<double>& bpmRef);
 
     void prepare (double sampleRate, int blockSize);
 
@@ -285,6 +306,8 @@ private:
     const WavetableBank& bank;
     std::atomic<float>& modWheel;
     std::atomic<float>& pressure;
+    std::atomic<float>& seqMod;
+    float seqModSm = 0.0f;
     std::atomic<double>& hostBpm;
     std::array<std::atomic<float>*, numMixSlots * 4> mixParams {};   // source, cible, quantité de chaque route
 
@@ -635,6 +658,8 @@ private:
 
     std::atomic<float> modWheel { 0.0f };    // molette de modulation (CC1), lue par les voix
     std::atomic<float> pressure { 0.0f };    // aftertouch (pression de canal ou par note), lu par les voix
+    std::atomic<float> seqMod { 0.0f };      // voie MOD du pas courant du sequenceur (source de modulation SEQ), lue par les voix
+    bool seqWasOn = false;
     double dlWob = 0.0;                      // ondulation lente du delay
     std::atomic<double> hostBpm { 120.0 };   // tempo de l'hôte, lu par les voix (LFO synchronisés)
     std::atomic<double> hostPpq { 0.0 };     // position de lecture de l'hôte, en temps
@@ -730,6 +755,7 @@ private:
 
     // Séquenceur : état interne
     int seqNote = -1;                 // note actuellement tenue par le séquenceur
+    juce::Random seqRng;              // tirage des probabilites par pas
     juce::int64 seqNoteOffAbs = 0;    // instant (en échantillons) de son note-off
     juce::int64 sampleClock = 0;
     double freeBeat = 0.0;            // position en temps quand l'hôte ne joue pas
