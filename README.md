@@ -31,7 +31,11 @@ Synthé à table d'onde, clone de la structure de Massive X : une page, modulati
 - **Clavier** à l'écran (bouton CLAVIER, affiché d'office en application autonome) ; REC enregistre ce que tu joues dans le séquenceur.
 - **Taille** : boutons P / M / G dans l'en-tête (la taille est mémorisée).
 
-## Dernière version : 0.3.0 — consommation CPU
+## Dernière version : 0.3.1
+
+0.3.1 = 0.3.0 avec un téléchargement plus simple : l'application autonome (`.exe`) est un fichier à part dans la release, et la page de la release explique quoi télécharger.
+
+### Nouveautés de la 0.3.0 : consommation CPU
 
 Le son ne change pas ; le moteur calcule moins pour le même résultat (environ 40 % de CPU en moins en moyenne, jusqu'à la moitié dans les cas lourds ; démarrage 4 fois plus rapide).
 
