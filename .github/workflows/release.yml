@@ -42,11 +42,16 @@ jobs:
           3. Onglet SEQ (panneau du bas a gauche) : bouton PLAY pour lancer le sequenceur.
           TXT
           7z a "$D.zip" "$D" > /dev/null
+          cp "$D/MS0-Standalone.exe" "MS0-Standalone-v$V.exe"
       - name: Publier
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ github.event.inputs.version }}"
-          gh release create "v$V" "MS0-v$V-Windows.zip" --title "MS0 v$V" --latest \
-            --notes "Telecharge **MS0-v$V-Windows.zip**, decompresse, puis suis LISEZ-MOI.txt. Build ${{ github.run_number }}."
+          gh release create "v$V" "MS0-v$V-Windows.zip" "MS0-Standalone-v$V.exe" --title "MS0 v$V" --latest \
+            --notes "## Quoi telecharger
+          - **MS0-Standalone-v$V.exe** : l'application autonome. Tu la telecharges, tu la lances, rien a installer.
+          - **MS0-v$V-Windows.zip** : le plugin VST3 pour Ableton (copie le dossier MS0.vst3 dans C:\\Program Files\\Common Files\\VST3, puis Rescan dans Ableton). Un LISEZ-MOI est dedans.
+
+          Build ${{ github.run_number }}."

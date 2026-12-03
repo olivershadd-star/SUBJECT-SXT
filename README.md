@@ -1,7 +1,29 @@
-# MS0 — ANKS Labs (dépôt privé)
+# MS0 — ANKS Labs
 
-Synthé à table d'onde, clone de la structure de Massive X : une page, modulation par glisser-déposer.
-VST3 et application autonome (Windows 64 bits).
+[![Télécharger la dernière version](https://img.shields.io/badge/T%C3%A9l%C3%A9charger-derni%C3%A8re%20version-2ea44f?style=for-the-badge)](https://github.com/olivershadd-star/MS0/releases/latest)
+
+**Lien direct : https://github.com/olivershadd-star/MS0/releases/latest**
+(c'est toujours la dernière version ; sur la page, descends jusqu'à « Assets »)
+
+## Installer en 3 étapes
+
+Dans « Assets » tu trouves deux fichiers :
+
+| Fichier | À quoi ça sert |
+|---|---|
+| `MS0-Standalone-vX.exe` | **L'application autonome** : tu la télécharges et tu la lances, rien à installer. Idéal pour tester sans Ableton. |
+| `MS0-vX-Windows.zip` | Le **plugin VST3** pour Ableton (+ l'application autonome + un LISEZ-MOI). |
+
+**Application autonome** : télécharge `MS0-Standalone-vX.exe`, double-clique dessus. Au premier lancement : menu *Options > Audio/MIDI*, choisis ta sortie audio. Onglet **SEQ** → bouton **PLAY**.
+
+**Plugin dans Ableton** :
+1. Télécharge `MS0-vX-Windows.zip`, clic droit → *Extraire tout*.
+2. Copie le dossier `MS0.vst3` dans `C:\Program Files\Common Files\VST3`.
+3. Dans Ableton : *Préférences > Plug-ins > Rescan*. MS0 est dans *Plug-ins > VST3 > ANKS Labs*.
+
+## Ce que c'est
+
+Synthé à table d'onde, clone de la structure de Massive X : une page, modulation par glisser-déposer. VST3 et application autonome (Windows 64 bits).
 
 - **Oscillateurs** : 2 oscillateurs, 41 tables de 32 formes (11 familles) + AKWF + 2 emplacements personnels.
 - **Modulation** : glisse une source (LFO, enveloppe, macro, SEQ…) sur un potard ; clic droit pour régler ou retirer.
@@ -9,14 +31,14 @@ VST3 et application autonome (Windows 64 bits).
 - **Clavier** à l'écran (bouton CLAVIER, affiché d'office en application autonome) ; REC enregistre ce que tu joues dans le séquenceur.
 - **Taille** : boutons P / M / G dans l'en-tête (la taille est mémorisée).
 
-Téléchargement : onglet *Releases* → `MS0-vX-Windows.zip` (voir `LISEZ-MOI.txt` dedans).
+## Dernière version : 0.3.0 — consommation CPU
 
-## Version 0.3.0 — consommation CPU
+Le son ne change pas ; le moteur calcule moins pour le même résultat (environ 40 % de CPU en moins en moyenne, jusqu'à la moitié dans les cas lourds ; démarrage 4 fois plus rapide).
 
-Le son ne change pas ; le moteur calcule moins pour le même résultat. Mesures sur la même machine, avant/après (voir les notes de la version).
+- Lecture des tables d'ondes réécrite et résolue une seule fois par échantillon pour toutes les voix d'unisson.
+- Tables aiguës plus petites (mémoire ÷ 2,5), calcul des tables réparti sur les cœurs.
+- Étages de drive/distorsion inactifs : plus aucun calcul.
+- Coefficients du filtre recalculés un échantillon sur deux ; recherche des paramètres par nom supprimée de la boucle audio.
+- Voix tenues devenues silencieuses libérées ; limiteur de sortie sauté dans le silence numérique.
 
-- Lecture des tables d'ondes réécrite (4 points voisins lus d'un coup) et résolue une seule fois par échantillon pour toutes les voix d'unisson.
-- Tables aiguës plus petites (mémoire ÷ 2,5) et calcul des tables réparti sur les cœurs : le plugin démarre environ 4 fois plus vite.
-- Étages de drive/distorsion inactifs : plus aucun calcul (l'historique du suréchantillonnage est rejoué à l'activation, résultat identique au bit près).
-- Coefficients du filtre recalculés un échantillon sur deux ; recherche des paramètres par nom supprimée du calcul audio.
-- Voix tenues devenues silencieuses (sustain à 0) libérées ; limiteur de sortie sauté dans le silence numérique.
+*Dépôt privé. Le code est dans le dossier `Source`.*
