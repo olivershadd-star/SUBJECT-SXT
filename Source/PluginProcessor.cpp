@@ -1824,6 +1824,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
             if (++silentRun >= 64)
             {
                 keyDown = false;
+                adsr.reset();  modEnv.reset();  fltEnv.reset();     // voix vraiment au repos : la prochaine note repart de zero (pas de "reprise" d'une voix encore active)
                 clearCurrentNote();
                 break;
             }
