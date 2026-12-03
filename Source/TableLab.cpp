@@ -2,6 +2,7 @@
 #include "Engine.h"
 #include <cmath>
 #include <cstdint>
+#include <thread>
 
 namespace tablelab
 {
@@ -284,16 +285,14 @@ bool genFrame (int t, float u, float* x, float* re, float* im)
     }
 }
 
-std::shared_ptr<const GenData> build()
+void buildRange (GenData& out, int t0, int t1)
 {
-    auto out = std::make_shared<GenData>();
-    out->data.assign ((size_t) numTables * numFrames * numLevels * tableSize, (juce::int16) 0);
-
-    juce::dsp::FFT fftM (13), fftN (11);
-    std::vector<float> x ((size_t) M), buf ((size_t) 2 * M), spec ((size_t) 2 * tableSize), tmp ((size_t) tableSize);
+    InverseFfts inv;
+    juce::dsp::FFT fftM (13);
+    std::vector<float> x ((size_t) M), buf ((size_t) 2 * M), tmp ((size_t) tableSize);
     std::vector<float> re ((size_t) NH + 2, 0.0f), im ((size_t) NH + 2, 0.0f);
 
-    for (int t = 0; t < numTables; ++t)
+    for (int t = t0; t < t1; ++t)
         for (int f = 0; f < numFrames; ++f)
         {
             const float u = (float) f / (float) (numFrames - 1);
@@ -312,27 +311,81 @@ std::shared_ptr<const GenData> build()
             float g = 1.0f;
             for (int level = 0; level < numLevels; ++level)
             {
-                std::fill (spec.begin(), spec.end(), 0.0f);
-                const int maxH = juce::jmin (NH, ms::maxHarmonicsForLevel (level));
-                for (int k = 1; k <= maxH; ++k) { spec[(size_t) (2 * k)] = re[(size_t) k]; spec[(size_t) (2 * k + 1)] = im[(size_t) k]; }
-                fftN.performRealOnlyInverseTransform (spec.data());
+                const int n = levelSize (level);
+                inv.run (level, re.data(), im.data(), juce::jmin (NH, ms::maxHarmonicsForLevel (level)), tmp.data());
 
                 if (level == 0)
                 {
                     double ss = 0.0; float peak = 0.0f;
-                    for (int i = 0; i < tableSize; ++i) { ss += (double) spec[(size_t) i] * spec[(size_t) i]; peak = juce::jmax (peak, std::abs (spec[(size_t) i])); }
-                    const float rms = (float) std::sqrt (ss / tableSize);
+                    for (int i = 0; i < n; ++i) { ss += (double) tmp[(size_t) i] * tmp[(size_t) i]; peak = juce::jmax (peak, std::abs (tmp[(size_t) i])); }
+                    const float rms = (float) std::sqrt (ss / n);
                     // meme loudness pour toutes les formes d'onde, sans depasser la marge de l'entier 16 bits
                     g = (rms > 1.0e-9f) ? juce::jmin (0.45f / rms, 1.0f / juce::jmax (1.0e-9f, peak)) : 1.0f;
                 }
-                juce::int16* dst = out->data.data() + out->offsetOf (t, f, level);
-                for (int i = 0; i < tableSize; ++i)
-                    dst[i] = (juce::int16) juce::roundToInt (juce::jlimit (-1.99f, 1.99f, spec[(size_t) i] * g) / scale);
+                juce::int16* dst = out.data.data() + out.offsetOf (t, f, level);
+                for (int i = 0; i < n; ++i)
+                    dst[i] = (juce::int16) juce::roundToInt (juce::jlimit (-1.99f, 1.99f, tmp[(size_t) i] * g) / scale);
             }
         }
+}
+
+std::shared_ptr<const GenData> build()
+{
+    auto out = std::make_shared<GenData>();
+    out->data.assign ((size_t) numTables * numFrames * frameStride, (juce::int16) 0);
+
+    // calcul reparti sur les coeurs disponibles (chaque fil a ses propres FFT)
+    const int nThreads = juce::jlimit (1, 8, (int) std::thread::hardware_concurrency());
+    std::vector<std::thread> pool;
+    for (int k = 0; k < nThreads; ++k)
+    {
+        const int t0 = numTables * k / nThreads, t1 = numTables * (k + 1) / nThreads;
+        pool.emplace_back ([&out, t0, t1] { buildRange (*out, t0, t1); });
+    }
+    for (auto& th : pool)
+        th.join();
     return out;
 }
 } // namespace
+
+InverseFfts::InverseFfts()
+{
+    spec.assign ((size_t) 2 * tableSize, 0.0f);
+    for (int order = 6; order <= 11; ++order)
+        fft.push_back (std::make_unique<juce::dsp::FFT> (order));
+    rel.assign (fft.size(), 1.0f);
+
+    // calibrage : coefficient en cosinus produit par Re = 1 pour chaque taille, ramene a celui de la taille 2048
+    std::vector<float> cc (fft.size(), 1.0f);
+    for (size_t o = 0; o < fft.size(); ++o)
+    {
+        const int n = 1 << (6 + (int) o);
+        std::fill (spec.begin(), spec.end(), 0.0f);
+        spec[2] = 1.0f;
+        fft[o]->performRealOnlyInverseTransform (spec.data());
+        double s = 0.0;
+        for (int i = 0; i < n; ++i)
+            s += (double) spec[(size_t) i] * std::cos (6.283185307179586 * (double) i / (double) n);
+        cc[o] = (float) (s / (n * 0.5));
+    }
+    for (size_t o = 0; o < fft.size(); ++o)
+        rel[o] = (std::abs (cc[o]) > 1.0e-12f) ? cc.back() / cc[o] : 1.0f;
+}
+
+void InverseFfts::run (int level, const float* re, const float* im, int maxH, float* out)
+{
+    const int lg = levelLog2[level], n = 1 << lg;
+    const size_t o = (size_t) (lg - 6);
+    std::fill (spec.begin(), spec.begin() + 2 * n, 0.0f);
+    const int hMax = juce::jmin (maxH, n / 4);
+    for (int k = 1; k <= hMax; ++k)
+    {
+        spec[(size_t) (2 * k)] = re[k] * rel[o];
+        spec[(size_t) (2 * k + 1)] = im[k] * rel[o];
+    }
+    fft[o]->performRealOnlyInverseTransform (spec.data());
+    std::copy (spec.begin(), spec.begin() + n, out);
+}
 
 const Info& info (int table) { return kInfo[juce::jlimit (0, numTables - 1, table)]; }
 int numCategories() { return (int) (sizeof (kCats) / sizeof (kCats[0])); }

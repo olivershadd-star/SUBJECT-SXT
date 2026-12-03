@@ -167,13 +167,16 @@ struct ModChorus
         const double inc = (double) rate / sr;
         const float cSamp = centreMs * 0.001f * (float) sr;
         const float smooth = 0.002f;
+        // sinus et cosinus du LFO par rotation (2 appels par bloc au lieu de 4 sinus par echantillon) :
+        // le 2eme canal est decale d'un quart de tour (cosinus), la 2eme prise est l'opposee (demi-tour)
+        const double rc = std::cos (twoPi * inc), rs = std::sin (twoPi * inc);
+        double sn = std::sin (twoPi * (ph + inc)), cs = std::cos (twoPi * (ph + inc));
         for (int i = 0; i < n; ++i)
         {
             ph += inc; if (ph >= 1.0) ph -= 1.0;
             for (int ch = 0; ch < 2; ++ch)
             {
-                const double p1 = ph + 0.25 * ch, p2 = p1 + 0.5;
-                const float m1 = (float) std::sin (twoPi * p1), m2 = (float) std::sin (twoPi * p2);
+                const float m1 = (float) (ch == 0 ? sn : cs), m2 = -m1;
                 const float want1 = std::max (4.0f, cSamp * (1.0f + 0.9f * depth * m1));
                 const float want2 = std::max (4.0f, cSamp * (1.0f + 0.9f * depth * m2));
                 dSm[ch][0] += smooth * (want1 - dSm[ch][0]);
@@ -185,6 +188,9 @@ struct ModChorus
                 io[ch][i] = in * (1.0f - 0.5f * mix) + wet * (0.5f * mix);
             }
             wp = (wp + 1) & mask;
+            const double sn2 = sn * rc + cs * rs;
+            cs = cs * rc - sn * rs;
+            sn = sn2;
         }
     }
 };

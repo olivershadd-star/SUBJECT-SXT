@@ -200,6 +200,22 @@ public:
     // tableIndex : 0..9, position : 0..1 (balaie les formes d'onde), phase : 0..1
     float getSample (int tableIndex, float position, int level, double phase) const noexcept;
 
+    // Lecture en deux temps : la resolution de la table (adresse des deux formes voisines, fondu, taille de la version)
+    // est faite UNE fois par echantillon, puis chaque voix d'unisson ne fait que lire sa phase. Resultat identique a getSample.
+    struct Reader
+    {
+        const juce::int16* a = nullptr;      // forme d'onde n  (tables generees / AKWF, en entiers 16 bits)
+        const juce::int16* b = nullptr;      // forme d'onde n+1
+        const float* fa = nullptr;           // idem pour les tables utilisateur (flottants)
+        const float* fb = nullptr;
+        double n = 0.0;                      // taille de la version choisie
+        int mask = 0;
+        float fm = 0.0f;                     // fondu entre les deux formes
+        float gain = 0.0f;
+    };
+    Reader reader (int tableIndex, float position, int level) const noexcept;
+    static float read (const Reader& r, double phase) noexcept;
+
     // Construit une table utilisateur à partir de formes d'onde de 2048 échantillons (numUserFrames à la suite).
     // À appeler depuis le thread de l'interface : la table est préparée à part puis activée d'un coup.
     void setUserTable (int slot, const std::vector<float>& frames, int numUserFrames);
@@ -300,7 +316,22 @@ public:
     bool isKeyDown() const noexcept { return keyDown; }
 
 private:
-    float param (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
+    // Lecture d'un paramètre par son nom. La recherche par nom (arbre de chaînes) coûtait cher : chaque nom (littéral) est résolu une seule fois,
+    // puis retrouvé par son adresse dans une petite table (une case par voix). Une collision écrase simplement la case.
+    float param (const char* id) const
+    {
+        auto& c = paramCache[(((size_t) (uintptr_t) id) >> 3) * 2654435761u >> 7 & (paramCacheSize - 1)];
+        if (c.key != id)
+        {
+            c.p = apvts.getRawParameterValue (id);
+            c.key = id;
+        }
+        return c.p->load();
+    }
+
+    static constexpr size_t paramCacheSize = 1024;
+    struct ParamSlot { const char* key = nullptr; std::atomic<float>* p = nullptr; };
+    mutable std::array<ParamSlot, paramCacheSize> paramCache {};
 
     juce::AudioProcessorValueTreeState& apvts;
     const WavetableBank& bank;
@@ -431,13 +462,14 @@ private:
     {
         Decim dec;
         float hl[3] {}, hr[3] {};                 // x[n-1], x[n-2], x[n-3]
-        std::array<float, 32> dl {}, dr {};
+        std::array<float, 64> dl {}, dr {};
         int dp = 0;
+        int skipped = 0;                          // nombre d'echantillons recents non traites (etage inactif) : l'historique du filtre est rejoue a l'activation
         float xp[2] {}, Fp[2] {};                 // état de l'antialiasing par primitive (ADAA), canaux G et D
         bool adaaPrimed = false;
 
         OsK() { dec.design (K); }
-        void reset() { dec.reset(); for (auto& v : hl) v = 0.0f; for (auto& v : hr) v = 0.0f; dl.fill (0.0f); dr.fill (0.0f); dp = 0; adaaPrimed = false; }
+        void reset() { dec.reset(); for (auto& v : hl) v = 0.0f; for (auto& v : hr) v = 0.0f; dl.fill (0.0f); dr.fill (0.0f); dp = 0; skipped = 0; adaaPrimed = false; }
 
         // Fonction sans mémoire
         template <class F>
@@ -477,12 +509,48 @@ private:
         }
 
     private:
+        // Points suréchantillonnés entre x[m-1] et x[m-2] (voisins x[m-3] .. x[m]) puis x[m-1] lui-même, poussés tels quels dans le décimateur
+        void pushDry (float x3, float x2, float x1, float x0, float y3, float y2, float y1, float y0)
+        {
+            for (int j = 1; j <= K; ++j)
+            {
+                if (j < K)
+                {
+                    const float fr = (float) j / (float) K;
+                    dec.push (ms::cubic4 (x3, x2, x1, x0, fr), ms::cubic4 (y3, y2, y1, y0, fr));
+                }
+                else
+                    dec.push (x1, y1);
+            }
+        }
+
         template <class S>
         void core (float l, float r, bool active, S shape, float& wl, float& wr, float& dryL, float& dryR)
         {
+            const int cur = dp;
             dl[(size_t) dp] = l;  dr[(size_t) dp] = r;
-            dryL = dl[(size_t) ((dp - 17) & 31)];  dryR = dr[(size_t) ((dp - 17) & 31)];
-            dp = (dp + 1) & 31;
+            dryL = dl[(size_t) ((dp - 17) & 63)];  dryR = dr[(size_t) ((dp - 17) & 63)];
+            dp = (dp + 1) & 63;
+
+            if (! active)
+            {
+                // etage inactif : rien a calculer, seul l'historique (signal sec) est conserve ; le filtre sera remis a jour a l'activation
+                hl[2] = hl[1]; hl[1] = hl[0]; hl[0] = l;
+                hr[2] = hr[1]; hr[1] = hr[0]; hr[0] = r;
+                skipped = juce::jmin (skipped + 1, 40);
+                wl = dryL; wr = dryR;
+                return;
+            }
+
+            if (skipped > 0)
+            {
+                // rejoue les echantillons sautes (dans l'ordre) : le decimateur retrouve exactement l'etat qu'il aurait eu en les traitant
+                // un par un ; hl/hr portent deja x[n-1..n-3] pour l'echantillon courant, dl/dr gardent les precedents
+                auto at = [&] (const std::array<float, 64>& a, int back) { return a[(size_t) ((cur - back) & 63)]; };
+                for (int t = skipped; t >= 1; --t)
+                    pushDry (at (dl, t + 3), at (dl, t + 2), at (dl, t + 1), at (dl, t), at (dr, t + 3), at (dr, t + 2), at (dr, t + 1), at (dr, t));
+                skipped = 0;
+            }
 
             // points entre x[n-2] et x[n-1] (voisins : x[n-3], x[n-2], x[n-1], x[n]), puis x[n-1] lui-même
             for (int j = 1; j <= K; ++j)
@@ -498,20 +566,12 @@ private:
                 {
                     a = hl[0];  b = hr[0];
                 }
-                if (active)
-                    dec.push (shape (a, 0), shape (b, 1));
-                else
-                    dec.push (a, b);
+                dec.push (shape (a, 0), shape (b, 1));
             }
             hl[2] = hl[1]; hl[1] = hl[0]; hl[0] = l;
             hr[2] = hr[1]; hr[1] = hr[0]; hr[0] = r;
 
-            if (active)
-                dec.out (wl, wr);
-            else
-            {
-                wl = dryL; wr = dryR;
-            }
+            dec.out (wl, wr);
         }
     };
     using Os2 = OsK<2>;
@@ -530,6 +590,9 @@ private:
     float keyOct = 0.0f;                 // (note - 60) / 12
     float keyGainNow = 1.0f;
     double noteSamples = 0.0;
+    bool  ampWasAudible = false;         // l'enveloppe de volume a deja depasse -60 dB depuis le debut de la note
+    int   silentRun = 0;                 // echantillons de suite a -100 dB
+    float cutoffHeld = 1000.0f;          // cutoff du filtre, recalcule tous les 4 echantillons
     float drV[4] {}, drT[4] {};          // derive lente propre a la voix (hauteur, position, cutoff, niveau)
     int   drCount = 0;
     float tolPitch = 0.0f, tolCut = 0.0f, tolLvl = 1.0f, envJit = 1.0f;     // tolerances de la voix, tirees a chaque note
@@ -660,6 +723,7 @@ private:
     std::atomic<float> pressure { 0.0f };    // aftertouch (pression de canal ou par note), lu par les voix
     std::atomic<float> seqMod { 0.0f };      // voie MOD du pas courant du sequenceur (source de modulation SEQ), lue par les voix
     bool seqWasOn = false;
+    int limQuietSamples = 0;                 // echantillons de suite sous 70 % du plafond du limiteur (il est saute au-dela de 0,3 s)
     double dlWob = 0.0;                      // ondulation lente du delay
     std::atomic<double> hostBpm { 120.0 };   // tempo de l'hôte, lu par les voix (LFO synchronisés)
     std::atomic<double> hostPpq { 0.0 };     // position de lecture de l'hôte, en temps

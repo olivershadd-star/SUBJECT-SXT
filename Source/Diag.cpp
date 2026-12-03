@@ -171,6 +171,8 @@ double bandLevelDb (const std::vector<float>& x, double f, double t0, double t1)
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (std::getenv ("MS0_NOLIFE") != nullptr)
+        ms::lifeScale = 0.0f;                  // mesures reproductibles : plus de tolerances ni de derive aleatoires
     const auto tBuild = std::chrono::high_resolution_clock::now();
     MonSyntheProcessor proc;
     std::printf ("Temps de creation du synthe (tables comprises) : %.0f ms\n", std::chrono::duration<double, std::milli> (std::chrono::high_resolution_clock::now() - tBuild).count());

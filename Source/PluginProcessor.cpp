@@ -154,6 +154,8 @@ static std::shared_ptr<const AkwfData> buildAkwfData()
 
     // 2) étalonnage de la FFT inverse (échelle et signe), pour ne dépendre d'aucune convention
     juce::dsp::FFT fft (11);
+    tablelab::InverseFfts inv;
+    std::vector<float> tmp ((size_t) N, 0.0f);
     std::vector<float> spec ((size_t) (2 * N), 0.0f);
     auto coeff = [&] (float re, float im, bool wantSin)
     {
@@ -188,7 +190,7 @@ static std::shared_ptr<const AkwfData> buildAkwfData()
         pos += count * 2;
         out->frames[(size_t) t] = nf;
         out->offset[(size_t) t] = out->data.size();
-        out->data.resize (out->data.size() + (size_t) nf * numLevels * N, (juce::int16) 0);
+        out->data.resize (out->data.size() + (size_t) nf * tablelab::frameStride, (juce::int16) 0);
         coefs.push_back (std::move (v));
     }
 
@@ -244,24 +246,18 @@ static std::shared_ptr<const AkwfData> buildAkwfData()
             float scale = 1.0f;
             for (int level = 0; level < numLevels; ++level)
             {
-                std::fill (spec.begin(), spec.end(), 0.0f);
-                const int maxH = juce::jmin (NH, ms::maxHarmonicsForLevel (level));
-                for (int k = 1; k <= maxH; ++k)
-                {
-                    spec[(size_t) (2 * k)]     = re[(size_t) k];
-                    spec[(size_t) (2 * k + 1)] = im[(size_t) k];
-                }
-                fft.performRealOnlyInverseTransform (spec.data());
+                const int n = tablelab::levelSize (level);
+                inv.run (level, re.data(), im.data(), juce::jmin (NH, ms::maxHarmonicsForLevel (level)), tmp.data());
 
-                juce::int16* dst = out->data.data() + out->offset[t] + (size_t) (f * numLevels + level) * N;
+                juce::int16* dst = out->data.data() + out->offset[t] + (size_t) f * tablelab::frameStride + tablelab::levelOffset (level);
                 if (level == 0)
                 {
                     float peak = 0.0f;
-                    for (int i = 0; i < N; ++i) peak = juce::jmax (peak, std::abs (spec[(size_t) i]));
+                    for (int i = 0; i < n; ++i) peak = juce::jmax (peak, std::abs (tmp[(size_t) i]));
                     scale = peak > 1.0e-6f ? 1.0f / peak : 1.0f;     // même facteur pour toutes les versions d'une forme d'onde
                 }
-                for (int i = 0; i < N; ++i)
-                    dst[i] = (juce::int16) juce::roundToInt (juce::jlimit (-1.99f, 1.99f, spec[(size_t) i] * scale) / AkwfData::scale);
+                for (int i = 0; i < n; ++i)
+                    dst[i] = (juce::int16) juce::roundToInt (juce::jlimit (-1.99f, 1.99f, tmp[(size_t) i] * scale) / AkwfData::scale);
             }
         }
     }
@@ -286,10 +282,15 @@ int WavetableBank::levelForFrequency (double hz) noexcept
 }
 
 // Lecture d'une table : interpolation cubique (4 points) dans la forme d'onde, fondu linéaire entre deux formes voisines.
-template <class T>
-static inline float readFrames (const T* a, const T* b, int i0, float fr, float fm, float gain) noexcept
+// Les 4 points sont contigus en mémoire : une seule lecture de 64 bits par forme (SSE2, présent sur tout processeur 64 bits),
+// le fondu est appliqué aux 4 points avant l'interpolation (même résultat : l'interpolation cubique est linéaire).
+#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+ #define MS0_SSE2 1
+ #include <emmintrin.h>
+#endif
+
+static inline float readFramesScalar (const juce::int16* a, const juce::int16* b, int i0, float fr, float fm, float gain, int mask) noexcept
 {
-    constexpr int mask = WavetableBank::tableSize - 1;
     const int im1 = (i0 - 1) & mask, ip1 = (i0 + 1) & mask, ip2 = (i0 + 2) & mask;
     float sa = ms::cubic4 ((float) a[im1], (float) a[i0], (float) a[ip1], (float) a[ip2], fr);
     if (fm > 1.0e-4f)
@@ -300,18 +301,90 @@ static inline float readFrames (const T* a, const T* b, int i0, float fr, float 
     return sa * gain;
 }
 
-float WavetableBank::getSample (int tableIndex, float pos, int level, double phase) const noexcept
+static inline float readFramesScalar (const float* a, const float* b, int i0, float fr, float fm, float gain, int mask) noexcept
+{
+    const int im1 = (i0 - 1) & mask, ip1 = (i0 + 1) & mask, ip2 = (i0 + 2) & mask;
+    float sa = ms::cubic4 (a[im1], a[i0], a[ip1], a[ip2], fr);
+    if (fm > 1.0e-4f)
+    {
+        const float sb = ms::cubic4 (b[im1], b[i0], b[ip1], b[ip2], fr);
+        sa += (sb - sa) * fm;
+    }
+    return sa * gain;
+}
+
+#if MS0_SSE2
+// poids de l'interpolation de Catmull-Rom pour (p0, p1, p2, p3) : w = k0 + fr (k1 + fr (k2 + fr k3))
+static inline __m128 catmullWeights (float fr) noexcept
+{
+    const __m128 k0 = _mm_setr_ps (0.0f, 1.0f, 0.0f, 0.0f);
+    const __m128 k1 = _mm_setr_ps (-0.5f, 0.0f, 0.5f, 0.0f);
+    const __m128 k2 = _mm_setr_ps (1.0f, -2.5f, 2.0f, -0.5f);
+    const __m128 k3 = _mm_setr_ps (-0.5f, 1.5f, -1.5f, 0.5f);
+    const __m128 f = _mm_set1_ps (fr);
+    return _mm_add_ps (k0, _mm_mul_ps (f, _mm_add_ps (k1, _mm_mul_ps (f, _mm_add_ps (k2, _mm_mul_ps (f, k3))))));
+}
+
+static inline __m128 loadTaps (const juce::int16* p) noexcept        // 4 entiers 16 bits -> 4 flottants
+{
+    const __m128i v = _mm_loadl_epi64 ((const __m128i*) p);
+    return _mm_cvtepi32_ps (_mm_srai_epi32 (_mm_unpacklo_epi16 (v, v), 16));
+}
+
+static inline __m128 loadTaps (const float* p) noexcept
+{
+    return _mm_loadu_ps (p);
+}
+
+static inline float hsum (__m128 v) noexcept
+{
+    v = _mm_add_ps (v, _mm_movehl_ps (v, v));
+    v = _mm_add_ss (v, _mm_shuffle_ps (v, v, 1));
+    return _mm_cvtss_f32 (v);
+}
+
+template <class T>
+static inline float readFrames (const T* a, const T* b, int i0, float fr, float fm, float gain, int mask) noexcept
+{
+    if ((unsigned) (i0 - 1) >= (unsigned) (mask - 2))               // bord de la table (rare) : les 4 points ne sont pas contigus
+        return readFramesScalar (a, b, i0, fr, fm, gain, mask);
+
+    __m128 p = loadTaps (a + (i0 - 1));
+    if (fm > 1.0e-4f)
+    {
+        const __m128 q = loadTaps (b + (i0 - 1));
+        p = _mm_add_ps (p, _mm_mul_ps (_mm_sub_ps (q, p), _mm_set1_ps (fm)));
+    }
+    return hsum (_mm_mul_ps (p, catmullWeights (fr))) * gain;
+}
+#else
+template <class T>
+static inline float readFrames (const T* a, const T* b, int i0, float fr, float fm, float gain, int mask) noexcept
+{
+    return readFramesScalar (a, b, i0, fr, fm, gain, mask);
+}
+#endif
+
+// x - floor(x) sans appel a floor() (valable pour |x| < 2^62)
+static inline double wrap01 (double x) noexcept
+{
+    const double t = x - (double) (long long) x;
+    return t < 0.0 ? t + 1.0 : t;
+}
+
+WavetableBank::Reader WavetableBank::reader (int tableIndex, float pos, int level) const noexcept
 {
     const int idx = juce::jlimit (0, totalTables - 1, tableIndex);
     level = juce::jlimit (0, numLevels - 1, level);
 
-    const float* base = nullptr;
-    const juce::int16* ibase = nullptr;
+    Reader r;
     int frames = numFrames;
+    const juce::int16* ibase = nullptr;
+    const float* base = nullptr;
 
     if (idx < numClassic)
     {
-        ibase = gen->data.data() + gen->offsetOf (idx, 0, 0);
+        ibase = gen->data.data() + (size_t) idx * tablelab::numFrames * tablelab::frameStride;
         frames = tablelab::numFrames;
     }
     else if (idx < numTables)
@@ -319,7 +392,7 @@ float WavetableBank::getSample (int tableIndex, float pos, int level, double pha
         const int t = idx - numClassic;
         frames = ak->frames[(size_t) t];
         if (frames <= 0)
-            return 0.0f;
+            return r;                                      // gain 0 : silence
 
         ibase = ak->data.data() + ak->offset[(size_t) t];
     }
@@ -329,7 +402,7 @@ float WavetableBank::getSample (int tableIndex, float pos, int level, double pha
         const int act = slot.active.load (std::memory_order_acquire);
         frames = slot.frames[(size_t) act];
         if (frames <= 0)
-            return 0.0f;                                   // emplacement vide : silence
+            return r;                                      // emplacement vide : silence
 
         base = slot.buffers[(size_t) act].data();
     }
@@ -337,18 +410,56 @@ float WavetableBank::getSample (int tableIndex, float pos, int level, double pha
     const float fpos = juce::jlimit (0.0f, 1.0f, pos) * (float) (frames - 1);
     const int f0 = (int) fpos;
     const int f1 = juce::jmin (f0 + 1, frames - 1);
-    const float fm = fpos - (float) f0;
-
-    const double xp = phase * (double) tableSize;
-    const int i0 = (int) xp & (tableSize - 1);
-    const float fr = (float) (xp - std::floor (xp));
+    r.fm = fpos - (float) f0;
 
     if (ibase != nullptr)
-        return readFrames (ibase + (size_t) (f0 * numLevels + level) * tableSize,
-                           ibase + (size_t) (f1 * numLevels + level) * tableSize, i0, fr, fm, idx < numClassic ? tablelab::scale : AkwfData::scale);
+    {
+        const int sz = tablelab::levelSize (level);        // les versions aigues sont plus petites
+        const size_t lo = tablelab::levelOffset (level);
+        r.a = ibase + (size_t) f0 * tablelab::frameStride + lo;
+        r.b = ibase + (size_t) f1 * tablelab::frameStride + lo;
+        r.n = (double) sz;
+        r.mask = sz - 1;
+        r.gain = idx < numClassic ? tablelab::scale : AkwfData::scale;
+    }
+    else
+    {
+        r.fa = base + (size_t) (f0 * numLevels + level) * tableSize;
+        r.fb = base + (size_t) (f1 * numLevels + level) * tableSize;
+        r.n = (double) tableSize;
+        r.mask = tableSize - 1;
+        r.gain = 1.0f;
+    }
+    return r;
+}
 
-    return readFrames (base + (size_t) (f0 * numLevels + level) * tableSize,
-                       base + (size_t) (f1 * numLevels + level) * tableSize, i0, fr, fm, 1.0f);
+float WavetableBank::read (const Reader& r, double phase) noexcept
+{
+    const double xp = phase * r.n;
+    int i0;
+    float fr;
+    if (xp >= 0.0)                                         // cas normal : pas d'appel a floor()
+    {
+        i0 = (int) xp;
+        fr = (float) (xp - (double) i0);
+        i0 &= r.mask;
+    }
+    else
+    {
+        i0 = (int) xp & r.mask;
+        fr = (float) (xp - std::floor (xp));
+    }
+
+    if (r.a != nullptr)
+        return readFrames (r.a, r.b, i0, fr, r.fm, r.gain, r.mask);
+    if (r.fa != nullptr)
+        return readFrames (r.fa, r.fb, i0, fr, r.fm, r.gain, r.mask);
+    return 0.0f;
+}
+
+float WavetableBank::getSample (int tableIndex, float pos, int level, double phase) const noexcept
+{
+    return read (reader (tableIndex, pos, level), phase);
 }
 
 void WavetableBank::setUserTable (int slot, const std::vector<float>& frames, int numUserFrames)
@@ -856,6 +967,8 @@ void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, in
     adsr.noteOn();
     modEnv.noteOn();
     fltEnv.noteOn();
+    ampWasAudible = false;
+    silentRun = 0;
 }
 
 void SynthVoice::legatoTo (int midiNote, float vel)
@@ -1312,6 +1425,18 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
         const float fmScale = fmEnvAmt >= 0.0f ? (1.0f - fmEnvAmt) + fmEnvAmt * mEnv : (1.0f + fmEnvAmt) - fmEnvAmt * (1.0f - mEnv);
 
         float l = 0.0f, r = 0.0f;
+
+        // Résolution des tables : une fois par échantillon (pas une fois par voix d'unisson)
+        const int lvB = mipB + warpMipExtra (warpModeB, warpB);
+        const int lvA = juce::jmin (mipA + warpMipExtra (warpModeA, warpA) + (fm > 0.85f ? 8 : (fm > 0.6f ? 6 : (fm > 0.35f ? 4 : (fm > 0.15f ? 2 : 0)))), WavetableBank::numLevels - 1);
+        WavetableBank::Reader rdB, rdMod;
+        if (needB)
+            rdB = bank.reader (tabB, posBNow, juce::jmin (lvB, WavetableBank::numLevels - 1));
+        if (fm > 0.001f && ! fmSine)
+            rdMod = bank.reader (tabB, posBNow, juce::jmin (lvB + (fm > 0.6f ? 6 : (fm > 0.35f ? 4 : 2)), WavetableBank::numLevels - 1));
+        const WavetableBank::Reader rdA = bank.reader (tabA, posA, lvA);
+        const bool warpOnA = warpModeA > 0 && warpA > 0.0001f, warpOnB = warpModeB > 0 && warpB > 0.0001f;
+
         auto oscStage = [&] (double step, float& oL, float& oR)
         {
         oL = oR = 0.0f;
@@ -1320,27 +1445,26 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
             const auto k = (size_t) u;
 
             float sB = 0.0f;
-            const double phB = warpPhase (warpModeB, warpB, phasesB[k]);
-            const int lvB = mipB + warpMipExtra (warpModeB, warpB);
+            const double phB = warpOnB ? warpPhase (warpModeB, warpB, phasesB[k]) : phasesB[k];
             if (needB)
-                sB = bank.getSample (tabB, posBNow, juce::jmin (lvB, WavetableBank::numLevels - 1), phB);
+                sB = WavetableBank::read (rdB, phB);
 
             double phaseA = phasesA[k];
             if (fm > 0.001f && fmSine)
             {
                 // vraie FM : modulateur sinusoïdal à ratio exact, indice porté par l'enveloppe de modulation
                 phaseA += (double) (fm * 1.5f * fmScale) * std::sin (ms::twoPi * phasesM[k]);
-                phaseA -= std::floor (phaseA);
+                phaseA = wrap01 (phaseA);
             }
             else if (fm > 0.001f)
             {
                 // le modulateur est lu avec moins d'harmoniques : un front raide ferait sauter la phase de A (repliement)
-                const float sMod = bank.getSample (tabB, posBNow, juce::jmin (lvB + (fm > 0.6f ? 6 : (fm > 0.35f ? 4 : 2)), WavetableBank::numLevels - 1), phB);
+                const float sMod = WavetableBank::read (rdMod, phB);
                 phaseA += (double) (fm * 1.5f * sMod);
-                phaseA -= std::floor (phaseA);
+                phaseA = wrap01 (phaseA);
             }
 
-            const float sA = bank.getSample (tabA, posA, juce::jmin (mipA + warpMipExtra (warpModeA, warpA) + (fm > 0.85f ? 8 : (fm > 0.6f ? 6 : (fm > 0.35f ? 4 : (fm > 0.15f ? 2 : 0)))), WavetableBank::numLevels - 1), warpPhase (warpModeA, warpA, phaseA));
+            const float sA = WavetableBank::read (rdA, warpOnA ? warpPhase (warpModeA, warpA, phaseA) : phaseA);
 
             float s = levelANow * sA * (1.0f - am + am * (0.5f + 0.5f * sB)) + levelBNow * sB;
             if (ring > 0.001f)
@@ -1352,7 +1476,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
             if (fmSine)
             {
                 phasesM[k] += incA[k] * (double) fmRatio * step;
-                phasesM[k] -= std::floor (phasesM[k]);
+                phasesM[k] = wrap01 (phasesM[k]);
             }
             phasesA[k] += incA[k] * step;
             if (phasesA[k] >= 1.0) phasesA[k] -= 1.0;
@@ -1481,21 +1605,29 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
             r += driveNow * (std::tanh (r * d) * inv - r);
         }
 
-        // Filtre : enveloppe (jusqu'à +/- 5 octaves), matrice et vélocité
-        const float octaves = (fltAmount + tgt[10]) * fEnv * 5.0f + tgt[3] * 5.0f + velTerm + fltKey * keyOct + tolCut + drV[2] * 0.2f;
-        const float cutoff = juce::jlimit (20.0f, 20000.0f, baseCutoff * std::exp2 (octaves));
-        filter.setCutoffFrequency (cutoff);
-        if (nlType && (i & 3) == 0)     // à cadence suréchantillonnée osF x sr : set() attend la moitié de cette cadence (il fait 2 sous-pas)
-            nlf.set (filterType - 6, osF > 1 ? sr * (double) osF * 0.5 : sr, cutoff, juce::jlimit (0.5f, 10.0f, baseRes + (resonanceModulated ? tgt[4] * 4.0f : 0.0f)), driveNow);
-        if (twoPole || notch)
-            filter2.setCutoffFrequency (cutoff);
-        if (resonanceModulated)
+        // Filtre : enveloppe (jusqu'à +/- 5 octaves), matrice et vélocité.
+        // Les coefficients sont recalculés tous les 4 échantillons (11 kHz : inaudible comme marche) car tan() et exp2() par échantillon coûtaient cher ;
+        // le peigne a besoin de sa fréquence à chaque échantillon.
+        if (comb || (i & 1) == 0)
         {
-            const float resNow = juce::jlimit (0.5f, 10.0f, baseRes + tgt[4] * 4.0f);
-            filter.setResonance (resNow);
-            if (notch)
-                filter2.setResonance (resNow);
+            const float octaves = (fltAmount + tgt[10]) * fEnv * 5.0f + tgt[3] * 5.0f + velTerm + fltKey * keyOct + tolCut + drV[2] * 0.2f;
+            cutoffHeld = juce::jlimit (20.0f, 20000.0f, baseCutoff * std::exp2 (octaves));
+            if (! nlType && ! comb)
+                filter.setCutoffFrequency (cutoffHeld);
+            if (nlType && (i & 3) == 0)   // à cadence suréchantillonnée osF x sr : set() attend la moitié de cette cadence (il fait 2 sous-pas)
+                nlf.set (filterType - 6, osF > 1 ? sr * (double) osF * 0.5 : sr, cutoffHeld, juce::jlimit (0.5f, 10.0f, baseRes + (resonanceModulated ? tgt[4] * 4.0f : 0.0f)), driveNow);
+            if (twoPole || notch)
+                filter2.setCutoffFrequency (cutoffHeld);
+            if (resonanceModulated)
+            {
+                const float resNow = juce::jlimit (0.5f, 10.0f, baseRes + tgt[4] * 4.0f);
+                if (! nlType && ! comb)
+                    filter.setResonance (resNow);
+                if (notch)
+                    filter2.setResonance (resNow);
+            }
         }
+        const float cutoff = cutoffHeld;
 
         const float preL = l, preR = r;       // signal avant le filtre 1 (entrée du filtre 2 en mode parallèle)
 
@@ -1660,7 +1792,8 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
             finLp[0] += fa * (l - finLp[0]);  finLp[1] += fa * (r - finLp[1]);
             l += 0.3f * (finLp[0] - l);  r += 0.3f * (finLp[1] - r);
         }
-        const float env = shAmp.run (adsr.getNextSample(), envSm) * ampVel * ampMod * tolLvl * (1.0f + 0.06f * drV[3]) * 0.45f * voiceGainSm * keyGainNow;     // +5 dB par rapport à avant : les sons seuls (kicks, hats) étaient trop bas
+        const float ampRaw = adsr.getNextSample();
+        const float env = shAmp.run (ampRaw, envSm) * ampVel * ampMod * tolLvl * (1.0f + 0.06f * drV[3]) * 0.45f * voiceGainSm * keyGainNow;     // +5 dB par rapport à avant : les sons seuls (kicks, hats) étaient trop bas
         l *= env;
         r *= env;
 
@@ -1680,6 +1813,23 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
             clearCurrentNote();
             break;
         }
+
+        // Voix devenue silencieuse alors que la touche est tenue (sustain a 0 apres une decroissance) : elle ne sert plus a rien,
+        // on la libere (la note reste "tenue" cote clavier, le relachement sera ignore). Seuil -100 dB, apres 64 echantillons de suite,
+        // et seulement une fois que l'enveloppe a deja ete audible (pas pendant le tout debut de l'attaque).
+        if (ampRaw > 1.0e-3f)
+            ampWasAudible = true;
+        if (ampWasAudible && ampRaw < 1.0e-5f && shAmp.out < 1.0e-5f)
+        {
+            if (++silentRun >= 64)
+            {
+                keyDown = false;
+                clearCurrentNote();
+                break;
+            }
+        }
+        else
+            silentRun = 0;
     }
 }
 
@@ -2568,13 +2718,26 @@ void MonSyntheProcessor::applyEffects (juce::AudioBuffer<float>& buffer)
         loadGain = target;
     }
 
-    // Limiteur de sortie : protège contre les saturations, surtout avec les presets plus forts
+    // Limiteur de sortie : protège contre les saturations, surtout avec les presets plus forts.
+    // Celui de JUCE contient deux compresseurs qui travaillent déjà à partir de -10 dB : il agit donc sur le son bien avant son plafond,
+    // et le sauter changerait le son (mesuré : un saut du gain crée une petite discontinuité). On ne le saute que dans le silence
+    // numérique (rien en sortie depuis plus d'une seconde, sa mémoire est vide) : une instance qui ne joue pas ne coûte plus rien.
+    // Dès que le moindre signal revient, il travaille de nouveau sur le bloc même, avec son état au repos.
     if (numCh == 2)
     {
         limiter.setThreshold (param ("limCeil"));
-        juce::dsp::AudioBlock<float> block (buffer);
-        juce::dsp::ProcessContextReplacing<float> context (block);
-        limiter.process (context);
+        const float peak = juce::jmax (buffer.getMagnitude (0, 0, numSamples), buffer.getMagnitude (1, 0, numSamples));
+        if (peak < 1.0e-6f)
+            limQuietSamples = juce::jmin (limQuietSamples + numSamples, 1 << 24);
+        else
+            limQuietSamples = 0;
+
+        if (limQuietSamples < (int) getSampleRate())
+        {
+            juce::dsp::AudioBlock<float> block (buffer);
+            juce::dsp::ProcessContextReplacing<float> context (block);
+            limiter.process (context);
+        }
     }
 }
 
