@@ -766,15 +766,15 @@ struct MS0Editor::Content : public juce::Component
         // ligne B : voies, outils, pages
         const char* lanes[] = { "NOTE", "VELO", "DUREE", "PROBA", "GLISSE", "MOD" };
         for (int i = 0; i < 6; ++i)
-            laneBtn[i] = addBtn (lanes[i], 16 + i * 58, 610, 56, 22, [this, i] { stepGrid->lane = i; refreshTexts(); });
-        addBtn ("ALEA", 372, 610, 52, 22, [this] { randomizeLane(); });
-        addBtn ("VIDER", 426, 610, 52, 22, [this] { clearLane(); });
-        addBtn ("<", 480, 610, 30, 22, [this] { proc.sequencer.rotate (-1, seqLength()); });
-        addBtn (">", 512, 610, 30, 22, [this] { proc.sequencer.rotate (+1, seqLength()); });
-        addBtn ("COPIE", 546, 610, 52, 22, [this] { clip = proc.sequencer.snapshot(); hasClip = true; });
-        addBtn ("COLLE", 600, 610, 52, 22, [this] { if (hasClip) proc.sequencer.load (clip); });
+            laneBtn[i] = addBtn (lanes[i], 16 + i * 54, 610, 52, 22, [this, i] { stepGrid->lane = i; refreshTexts(); });
+        addBtn ("ALEA", 344, 610, 50, 22, [this] { randomizeLane(); });
+        addBtn ("VIDER", 396, 610, 50, 22, [this] { clearLane(); });
+        addBtn ("<", 448, 610, 28, 22, [this] { proc.sequencer.rotate (-1, seqLength()); });
+        addBtn (">", 478, 610, 28, 22, [this] { proc.sequencer.rotate (+1, seqLength()); });
+        addBtn ("COPIE", 510, 610, 50, 22, [this] { clip = proc.sequencer.snapshot(); hasClip = true; });
+        addBtn ("COLLE", 562, 610, 50, 22, [this] { if (hasClip) proc.sequencer.load (clip); });
         for (int i = 0; i < 4; ++i)
-            pageBtn[i] = addBtn ("M" + juce::String (i + 1), 660 + i * 22, 610, 21, 22, [this, i] { stepGrid->page = i; refreshTexts(); });
+            pageBtn[i] = addBtn ("M" + juce::String (i + 1), 618 + i * 33, 610, 32, 22, [this, i] { stepGrid->page = i; refreshTexts(); });
 
         stepGrid = std::make_unique<SeqGrid> (proc);
         addAndMakeVisible (*stepGrid);
