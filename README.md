@@ -27,21 +27,28 @@ Dans « Assets » tu trouves deux fichiers :
 
 Synthé à table d'onde, clone de la structure de Massive X : une page, modulation par glisser-déposer. VST3 et application autonome (Windows 64 bits).
 
-- **Oscillateurs** : 2 oscillateurs, 41 tables de 32 formes (11 familles) + AKWF + 2 emplacements personnels.
+- **Oscillateurs** : 3 oscillateurs (A, B, C), chacun avec **3 tables** que le potard **MORPH** balaie ; 41 tables de 32 formes (11 familles) + AKWF + 2 emplacements personnels.
 - **Modulation** : glisse une source (LFO, enveloppe, macro, SEQ…) sur un potard ; clic droit pour régler ou retirer.
 - **Séquenceur** (onglet SEQ) : 16 pas × 4 mesures, 8 motifs ; par pas : note, vélocité, durée, probabilité, glissé, voie MOD (source de modulation « SEQ »).
 - **Clavier** à l'écran (bouton CLAVIER, affiché d'office en application autonome) ; REC enregistre ce que tu joues dans le séquenceur.
 - **Taille** : boutons P / M / G dans l'en-tête (la taille est mémorisée).
 
-## Dernière version : 0.4.1
+## Dernière version : 0.5.0
 
-Interface plus claire pour la modulation, le son ne change pas :
+**Trois oscillateurs, et un potard pour balayer les tables** (la fenêtre est plus large : 1560 × 780 en grande taille ; boutons P / M / G pour la réduire).
+
+- **Oscillateur C** : un troisième oscillateur complet (table, POSITION, WARP, OCTAVE, ACCORD, NIVEAU). Il est à zéro au départ.
+- **MORPH** : chaque oscillateur (A, B, C) a maintenant **trois tables** (boutons 1, 2, 3). Le potard MORPH passe de l'une à l'autre : 0 % = table 1, 50 % = table 2, 100 % = table 3, avec un fondu entre elles. Plus besoin du menu déroulant pour changer de table en jouant, et MORPH reçoit les sources de modulation (LFO, enveloppe, macro…) comme les autres potards.
+- **6 nouvelles cibles de modulation** : MORPH A / B / C, POSITION C, NIVEAU C, WARP C (glisser-déposer ou onglet ROUTES).
+- **Les sons existants ne changent pas** : les 51 presets d'usine sortent exactement les mêmes échantillons qu'avant (vérifié à l'identique, échantillon par échantillon).
+- Mode d'emploi mis à jour : `MODE_D_EMPLOI.md`.
+
+### Version 0.4.1
 
 - **Onglet LFO** : quatre colonnes titrées, la forme de chaque LFO dessinée avec un point qui court à la bonne vitesse, VITESSE grisé quand la synchro est active.
 - **Onglet ROUTES** : les 12 branchements de modulation en une liste (source, cible, quantité, suppression), avec accès à la hauteur et au volume (vibrato, trémolo).
 - **Onglet DESSIN** : dessine toi-même la courbe d'un LFO à la souris.
-- **MES FICHIERS** : charge tes propres .wav / .flac comme tables d'onde (menu des tables, ou glisser-déposer sur OSC A / OSC B).
-- **Mode d'emploi** complet : `MODE_D_EMPLOI.md` (aussi dans le zip).
+- **MES FICHIERS** : charge tes propres .wav / .flac comme tables d'onde (menu des tables, ou glisser-déposer sur un oscillateur).
 
 ### Version 0.3.0 : consommation CPU
 

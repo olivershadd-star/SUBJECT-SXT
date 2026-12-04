@@ -20,6 +20,7 @@ int main()
     };
 
     const Shot shots[] = { { "osc.png", find ("Reese Marches"), 0 },
+                           { "osc3.png", find ("Reese Marches"), 0 },
                            { "lfo.png", find ("Choeur Lent"), 1 },
                            { "jeu.png", find ("Verre Froid"), 2 },
                            { "routes.png", find ("Acide Plis"), 4 },
@@ -37,6 +38,12 @@ int main()
     for (const auto& s : shots)
     {
         proc.loadFactoryPreset (s.preset);
+        if (std::string (s.file) == "osc3.png")           // demonstration : 3 oscillateurs, MORPH sur A, B et C
+        {
+            auto set = [&] (const char* id, float v) { auto* q = proc.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+            set ("oscBLevel", 0.5f); set ("oscCLevel", 0.6f); set ("oscCOct", 1.0f); set ("tableC", 20.0f); set ("tableC2", 24.0f); set ("tableC3", 30.0f);
+            set ("morphA", 0.35f); set ("morphB", 0.9f); set ("morphC", 0.6f); set ("tableB", 7.0f); set ("tableA2", 5.0f); set ("tableA3", 12.0f);
+        }
         if (std::string (s.file) == "lfo_sync.png")      // demonstration : LFO 2 et 3 synchronises, LFO 4 en hasard
         {
             auto set = [&] (const char* id, float v) { auto* q = proc.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };

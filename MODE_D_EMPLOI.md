@@ -1,6 +1,6 @@
 # MS0 — Mode d'emploi
 
-*MS0 par ANKS Labs, version 0.4.x. Tout tient sur une seule page. Ce document suit l'écran de haut en bas, puis détaille la modulation et les LFO.*
+*MS0 par ANKS Labs, version 0.5.x. Tout tient sur une seule page. Ce document suit l'écran de haut en bas, puis détaille la modulation et les LFO.*
 
 ---
 
@@ -19,17 +19,17 @@
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ MS0  [<] [ nom du preset ] [>]  CLAVIER   VOLUME ———   P M G   QUALITÉ     │  EN-TÊTE
-├──────────────────────┬──────────────────────┬──────────────────────────────┤
-│ OSCILLATEUR A        │ OSCILLATEUR B        │ MIXEUR / FM / BRUIT          │  RANGÉE 1
-├──────────────────────┴───────────┬──────────┴───────────┬──────────────────┤
+├─────────────┬─────────────┬─────────────┬──────────────────────────────────┤
+│ OSC A       │ OSC B       │ OSC C       │ MIXEUR / FM / BRUIT              │  RANGÉE 1
+├─────────────┴─────────────┴──────┬──────┴───────────────┬──────────────────┤
 │ FILTRES                          │ UNISON / VOIX        │ INSERT / TIMBRE  │  RANGÉE 2
-├──────────────────────────────────┴──────────────────────┴──────────────────┤
+├──────────────────────────────────┴───┬──────────────────┴──────────────────┤
 │ MODULATEURS  (pastilles + 6 onglets) │ EFFETS / SORTIE                     │  RANGÉE 3
 │ ENVELOPPES·LFO·JEU·SEQ·ROUTES·DESSIN │ (CHORUS · DELAY · REVERB · PHASER)  │
 └──────────────────────────────────────┴─────────────────────────────────────┘
 ```
 
-Le son circule ainsi : **Oscillateurs A + B + bruit + sub → Filtres → Insert (distorsion) → Effets → Sortie**.
+Le son circule ainsi : **Oscillateurs A + B + C + bruit + sub → Filtres → Insert (distorsion) → Effets → Sortie**.
 
 ---
 
@@ -40,30 +40,42 @@ Le son circule ainsi : **Oscillateurs A + B + bruit + sub → Filtres → Insert
 | `<` `>` et nom du preset | Preset précédent / suivant. Clic sur le nom : menu par catégories. |
 | **CLAVIER** | Affiche ou cache le clavier à l'écran (affiché d'office dans l'application autonome). |
 | **VOLUME** | Volume général. |
-| **P / M / G** | Taille de la fenêtre : petite, moyenne, grande (mémorisée). On peut aussi tirer le coin de la fenêtre. |
+| **P / M / G** | Taille de la fenêtre : petite, moyenne, grande (mémorisée). On peut aussi tirer le coin de la fenêtre. La fenêtre est plus large depuis la 0.5 (1560 × 780 en grande) pour loger l'oscillateur C ; si ton écran est petit, reste en P ou M. |
 | **QUALITÉ** | ECO (léger pour le processeur), NORMAL, HAUTE (plus propre sur les aigus, la FM et la distorsion, plus gourmand). |
 
 ---
 
-## 4. Oscillateurs A et B
+## 4. Oscillateurs A, B et C
 
-Chaque oscillateur lit une **table d'onde** : une série de 32 formes d'onde qui se fondent l'une dans l'autre.
+Chaque oscillateur lit une **table d'onde** : une série de 32 formes d'onde qui se fondent l'une dans l'autre. Et chacun peut en lire **trois à la fois**, que le potard **MORPH** balaie (voir plus bas).
 
-- **Bouton de table** (grand bouton avec le nom) : choisis la table. Menu par familles (BASIQUE, SPECTRE, ORGUE, VOCAL, PEIGNE, FM, PLIS, SYNC, DIGITAL, RESO, INDUS), plus les tables AKWF, plus **MES FICHIERS** pour tes propres .wav (voir plus bas).
-- **Menu WARP** (à droite du bouton) : déformation de l'onde. OFF, BEND+, BEND−, SYNC, MIRROR, ASYM, FLIP, QUANT, PWM, WOBBLE.
-- **Dessin** : la forme d'onde en cours, avec la position choisie en surbrillance.
+Au départ, seul **A** sonne. **B et C sont à zéro** : monte leur NIVEAU pour les entendre. C s'ajoute simplement au mélange ; FM, RING et AM restent entre B et A (§5).
+
+- **Trois boutons de table, numérotés 1, 2 et 3** : choisis une table pour chacun. Menu par familles (BASIQUE, SPECTRE, ORGUE, VOCAL, PEIGNE, FM, PLIS, SYNC, DIGITAL, RESO, INDUS), plus les tables AKWF, plus **MES FICHIERS** pour tes propres .wav (voir plus bas).
+- **Menu WARP** (sous les boutons de table) : déformation de l'onde. OFF, BEND+, BEND−, SYNC, MIRROR, ASYM, FLIP, QUANT, PWM, WOBBLE.
+- **Dessin** : la forme d'onde en cours, avec la position choisie en surbrillance. Les trois repères **1 2 3** en haut à droite s'allument selon la table qui sonne.
 - **POSITION** : où l'on se trouve dans la table (de la 1re à la 32e forme). C'est le potard qui fait « bouger le timbre ».
+- **MORPH** : balaie les **trois tables** de l'oscillateur. **0 % = table 1**, **50 % = table 2**, **100 % = table 3** ; entre les deux, les tables se fondent l'une dans l'autre. C'est le potard « de table en table », sans menu à ouvrir. POSITION continue de faire bouger le timbre **à l'intérieur** des tables.
 - **WARP** : quantité de déformation du menu WARP.
 - **OCTAVE**, **ACCORD** (en centièmes de demi-ton, ±100) : hauteur.
-- **NIVEAU** : volume de l'oscillateur. **B est à zéro au départ** : monte NIVEAU pour l'entendre.
+- **NIVEAU** : volume de l'oscillateur.
+
+**MORPH, en pratique**
+1. Choisis trois tables dans les boutons 1, 2, 3 d'un oscillateur (par exemple une basique, une vocale, une industrielle).
+2. Tourne MORPH de 0 à 100 % en jouant : le son passe de l'une à l'autre.
+3. Pour que ça bouge tout seul, **glisse une pastille (LFO 1, ENV MOD, MACRO 1…) sur le potard MORPH**.
+
+Si MORPH reste à 0, les boutons 2 et 3 ne servent à rien et le son est exactement celui d'avant. Les presets d'usine sont tous réglés ainsi : ils sonnent comme avant l'arrivée de C.
 
 ### Charger tes propres tables (MES FICHIERS)
 
 Deux emplacements, **FICHIER 1** et **FICHIER 2**, reçoivent tes propres fichiers audio.
 
 **Deux façons de charger**
-1. Clique sur le bouton de table de OSC A ou OSC B › **MES FICHIERS** › « Charger un fichier… dans l'emplacement 1 (ou 2) ». Choisis ton fichier : la table se sélectionne toute seule sur cet oscillateur.
-2. Ou **glisse le fichier depuis ton explorateur sur OSC A** (il va dans FICHIER 1) **ou sur OSC B** (FICHIER 2).
+1. Clique sur un des boutons de table (1, 2 ou 3) d'un oscillateur › **MES FICHIERS** › « Charger un fichier… dans l'emplacement 1 (ou 2) ». Choisis ton fichier : la table se sélectionne toute seule sur ce bouton.
+2. Ou **glisse le fichier depuis ton explorateur sur OSC A** (il va dans FICHIER 1, bouton 1 de A) **ou sur OSC B ou OSC C** (il va dans FICHIER 2, bouton 1 de B ou de C).
+
+Un même fichier peut servir sur plusieurs boutons : il suffit de le choisir dans « MES FICHIERS » sur chacun.
 
 Ensuite, le nom de ton fichier apparaît sur le bouton de table et dans le menu MES FICHIERS (« FICHIER 1 : mon_fichier »). Un emplacement vide est grisé dans la liste.
 
@@ -87,7 +99,7 @@ Deux rangées de potards, plus trois menus (type de bruit, mode FM, mode de phas
 - **CORDE** + **DUREE**, **RESO** + **DUREE** : ajoutent une résonance qui prolonge le son après l'attaque (niveau et durée).
 
 **Rangée du bas**
-- **FM** : B fait vibrer la phase de A (modulation de fréquence). **RATIO** règle le rapport de hauteur entre les deux, **ENV FM** fait dépendre la FM de l'enveloppe MOD. Menu FM : TABLE (le modulateur utilise la table de B) ou SINUS (le modulateur est une sinusoïde).
+- **FM** : B fait vibrer la phase de A (modulation de fréquence ; l'oscillateur C n'y participe pas). **RATIO** règle le rapport de hauteur entre les deux, **ENV FM** fait dépendre la FM de l'enveloppe MOD. Menu FM : TABLE (le modulateur utilise la table de B, MORPH de B compris) ou SINUS (le modulateur est une sinusoïde).
 - **RING** : multiplication A × B (sons métalliques). **AM** : modulation d'amplitude de A par B.
 - **ENV PITCH** + **DUREE** : la hauteur démarre plus haut (ou plus bas) puis retombe vite. Pour les kicks et les « pew ».
 - **PHASE** : phase de départ. Menu de phase : ALEATOIRE (chaque note est un peu différente), FIXE (toujours pareil), LIBRE.
@@ -143,11 +155,11 @@ C'est le cœur de MS0. Le principe : une **source** (un LFO, une enveloppe, une 
 - L'arc blanc indique seulement « ce potard est modulé » et dans quel sens. Son dessin est indicatif : avec un LFO, le potard bouge des deux côtés de sa position.
 - La modulation s'ajoute au réglage du potard. Le potard reste le « centre » autour duquel ça bouge.
 
-### Les 20 potards qui acceptent un glissé
+### Les 26 potards qui acceptent un glissé
 
 | Zone | Potards |
 |---|---|
-| Oscillateurs | POSITION A, WARP A, NIVEAU A, POSITION B, WARP B, NIVEAU B |
+| Oscillateurs | POSITION, MORPH, WARP et NIVEAU de A, B et C (POSITION de A, B, C ; MORPH A, B, C ; WARP A, B, C ; NIVEAU A, B, C) |
 | Mixeur | BRUIT, FM, RING |
 | Filtres | COUPURE, RESO, DRIVE, ENV, COUPURE 2, VOYELLE |
 | Unison / Insert | DESACCORD, QUANTITE (distorsion) |
@@ -178,7 +190,7 @@ Une source à pleine course (100 %) déplace la cible de :
 
 | Cible | Effet à 100 % |
 |---|---|
-| POSITION A / B, WARP, NIVEAU, FM, RING, BRUIT, QUANTITE, DRIVE, VOYELLE | toute la course du potard |
+| POSITION, MORPH, WARP, NIVEAU (A, B, C), FM, RING, BRUIT, QUANTITE, DRIVE, VOYELLE | toute la course du potard |
 | COUPURE et COUPURE 2 | ±5 octaves |
 | RESO | ±4 sur l'échelle de résonance |
 | DESACCORD | ±50 centièmes de demi-ton |
@@ -289,7 +301,7 @@ Trois enveloppes, chacune avec le dessin de sa courbe et quatre potards A D S R 
 ### ROUTES (tous les branchements)
 L'onglet affiche les **12 branchements possibles**, en deux colonnes de six lignes. Le nom de l'onglet donne le compte : « ROUTES 5/12 ». Chaque ligne a :
 - **SOURCE** : une des pastilles (menu).
-- **CIBLE** : un réglage du moteur (menu). On y trouve les 20 potards qui acceptent le glissé, et aussi **PITCH HAUTEUR**, **AMP VOLUME**, **ENV DECAY VOLUME**, **ENV DECAY FILTRE** et **PITCH QTE ENV PITCH**.
+- **CIBLE** : un réglage du moteur (menu). On y trouve les 26 potards qui acceptent le glissé (dont les cibles **OSC A MORPH**, **OSC B MORPH**, **OSC C POSITION**, **OSC C MORPH**, **OSC C NIVEAU**, **OSC C WARP**), et aussi **PITCH HAUTEUR**, **AMP VOLUME**, **ENV DECAY VOLUME**, **ENV DECAY FILTRE** et **PITCH QTE ENV PITCH**.
 - **QUANTITE** : de −100 % à +100 %. Glisse le curseur, ou **clique sur le nombre et tape la valeur** (ex. 3 pour 3 %).
 - **x** : supprime la ligne.
 

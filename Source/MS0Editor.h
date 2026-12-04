@@ -1,7 +1,7 @@
 #pragma once
 // MS0 : interface sur UNE page, organisee comme Massive X.
 //   en haut   : entete (preset, volume)
-//   rangee 1  : OSC A | OSC B | MIXEUR (bruit, sub, FM, ring)
+//   rangee 1  : OSC A | OSC B | OSC C | MIXEUR (bruit, sub, FM, ring) ; chaque oscillateur : 3 tables + potard MORPH
 //   rangee 2  : FILTRES | UNISON | INSERT
 //   rangee 3  : MODULATEURS (sources a glisser) | EFFETS
 // Les sources de modulation se glissent-deposent sur les potards (anneau colore = quantite).
@@ -21,7 +21,7 @@ public:
     void showTabForSnapshot (int modTab, int fxTab);
     void snapshotSetup (bool keyboard, int seqLane);      // outil de capture : clavier, voie affichee, taille pleine
 
-    static constexpr int W = 1200, H = 780;
+    static constexpr int W = 1560, H = 780;
 
     // --- composants internes (publics pour les aides de construction)
     struct Content;

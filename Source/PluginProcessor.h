@@ -352,7 +352,7 @@ private:
     juce::SmoothedValue<float> position;
 
     double sr = 44100.0;
-    std::array<double, maxUnison> phasesA {}, phasesB {}, phasesM {};      // phasesM : modulateur sinus de la FM
+    std::array<double, maxUnison> phasesA {}, phasesB {}, phasesC {}, phasesM {};      // phasesM : modulateur sinus de la FM
     std::array<float, maxUnison> uniSemis {};                              // intervalle d'accord de chaque voix d'unison (demi-tons)
     double phaseSub = 0.0;
     double lfoPhase = 0.0;

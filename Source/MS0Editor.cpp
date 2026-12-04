@@ -12,7 +12,8 @@ int targetFor (const juce::String& id)
         { "position", 1 }, { "oscBPos", 2 }, { "cutoff", 3 }, { "resonance", 4 }, { "f2Cutoff", 21 }, { "f2Vowel", 22 },
         { "detune", 6 }, { "oscBLevel", 7 }, { "drive", 8 }, { "modAmount", 11 }, { "warpAmtA", 14 }, { "warpAmtB", 15 },
         { "fmAmount", 16 }, { "ringAmount", 17 }, { "distAmt", 18 }, { "noiseLevel", 19 }, { "fltEnvAmount", 10 },
-        { "lfoRate", 23 }, { "lfo2Rate", 24 }, { "oscALevel", 25 } };
+        { "lfoRate", 23 }, { "lfo2Rate", 24 }, { "oscALevel", 25 },
+        { "morphA", 26 }, { "morphB", 27 }, { "oscCPos", 28 }, { "morphC", 29 }, { "oscCLevel", 30 }, { "warpAmtC", 31 } };
     for (const auto& m : map)
         if (id == m.first)
             return m.second;
@@ -121,26 +122,42 @@ struct SourcePill : public juce::Component
 //==============================================================================
 struct WaveView : public juce::Component
 {
-    WaveView (MonSyntheProcessor& p, bool b) : proc (p), forB (b) {}
+    WaveView (MonSyntheProcessor& p, int o) : proc (p), osc (o) {}
     void paint (juce::Graphics& g) override
     {
+        static const char* tabIds[3][3] = { { "tableA", "tableA2", "tableA3" }, { "tableB", "tableB2", "tableB3" }, { "tableC", "tableC2", "tableC3" } };
+        static const char* posIds[3] = { "position", "oscBPos", "oscCPos" };
+        static const char* morphIds[3] = { "morphA", "morphB", "morphC" };
+        auto prm = [this] (const char* id) { return proc.apvts.getRawParameterValue (id)->load(); };
+
         auto r = getLocalBounds().toFloat();
         g.setColour (juce::Colours::black.withAlpha (0.55f));
         g.fillRoundedRectangle (r, 4.0f);
-        const int table = (int) proc.apvts.getRawParameterValue (forB ? "tableB" : "tableA")->load();
-        const float pos = proc.apvts.getRawParameterValue (forB ? "oscBPos" : "position")->load();
-        const auto accent = Pal::role (forB ? 4 : 0);
+        const float pos = prm (posIds[osc]);
+        const float morph = juce::jlimit (0.0f, 1.0f, prm (morphIds[osc]));
+        int tA = (int) prm (tabIds[osc][0]), tB = tA;
+        float w = 0.0f;
+        float wt[3] = { 1.0f, 0.0f, 0.0f };                 // poids de chaque table (1, 2, 3)
+        if (morph > 0.002f)
+        {
+            if (morph < 0.5f) { tA = (int) prm (tabIds[osc][0]); tB = (int) prm (tabIds[osc][1]); w = morph * 2.0f; wt[0] = 1.0f - w; wt[1] = w; wt[2] = 0.0f; }
+            else              { tA = (int) prm (tabIds[osc][1]); tB = (int) prm (tabIds[osc][2]); w = (morph - 0.5f) * 2.0f; wt[0] = 0.0f; wt[1] = 1.0f - w; wt[2] = w; }
+        }
+        const int back = w > 0.5f ? tB : tA;                // les images en fond : la table dominante
+        const auto accent = Pal::role (osc == 0 ? 0 : osc == 1 ? 4 : 5);
         const auto& bank = proc.getBank();
         const int N = 180, frames = 14;
         auto inner = r.reduced (8.0f, 6.0f);
         const float shiftY = inner.getHeight() * 0.42f, amp = inner.getHeight() * 0.30f;
 
-        auto drawFrame = [&] (float p, float yOff, float xOff, juce::Colour c, float thick)
+        auto drawFrame = [&] (int table, float p, float yOff, float xOff, juce::Colour c, float thick, float mixTo = 0.0f, int table2 = 0)
         {
             juce::Path path;
             for (int i = 0; i <= N; ++i)
             {
-                const float v = bank.getSample (table, p, 0, (double) i / (double) N);
+                float v = bank.getSample (table, p, 0, (double) i / (double) N);
+                if (mixTo > 0.0f)
+                    v += mixTo * (bank.getSample (table2, p, 0, (double) i / (double) N) - v);
                 const float x = inner.getX() + xOff + (inner.getWidth() - 40.0f) * (float) i / (float) N;
                 const float y = inner.getY() + inner.getHeight() - 8.0f - yOff - juce::jlimit (-1.2f, 1.2f, v) * amp;
                 if (i == 0) path.startNewSubPath (x, y); else path.lineTo (x, y);
@@ -151,13 +168,24 @@ struct WaveView : public juce::Component
         for (int k = 0; k < frames; ++k)
         {
             const float f = (float) k / (float) (frames - 1);
-            drawFrame (f, shiftY * f * 0.9f, 36.0f * f, accent.withAlpha (0.22f), 1.0f);
+            drawFrame (back, f, shiftY * f * 0.9f, 36.0f * f, accent.withAlpha (0.22f), 1.0f);
         }
-        drawFrame (pos, shiftY * pos * 0.9f, 36.0f * pos, accent.withAlpha (0.35f), 5.0f);
-        drawFrame (pos, shiftY * pos * 0.9f, 36.0f * pos, accent.brighter (0.4f), 1.8f);
+        drawFrame (tA, pos, shiftY * pos * 0.9f, 36.0f * pos, accent.withAlpha (0.35f), 5.0f, w, tB);
+        drawFrame (tA, pos, shiftY * pos * 0.9f, 36.0f * pos, accent.brighter (0.4f), 1.8f, w, tB);
+
+        // trois repères en haut à droite : quelle table (1, 2, 3) sonne, et à quel degré
+        for (int t = 0; t < 3; ++t)
+        {
+            const juce::Rectangle<float> cell (r.getRight() - 62.0f + (float) t * 20.0f, r.getY() + 5.0f, 18.0f, 12.0f);
+            g.setColour (accent.withAlpha (0.12f + 0.78f * wt[t]));
+            g.fillRoundedRectangle (cell, 3.0f);
+            g.setColour (wt[t] > 0.5f ? juce::Colours::black : Pal::dim);
+            g.setFont (Pal::mono (9.0f, true));
+            g.drawText (juce::String (t + 1), cell.toNearestInt(), juce::Justification::centred);
+        }
     }
     MonSyntheProcessor& proc;
-    bool forB;
+    int osc;
 };
 
 struct EnvView : public juce::Component
@@ -428,8 +456,9 @@ struct MS0Editor::Content : public juce::Component
     {
         setLookAndFeel (nullptr);
         buildHeader();
-        buildOsc (false, 8);
-        buildOsc (true, 352);
+        buildOsc (0, 8);
+        buildOsc (1, 364);
+        buildOsc (2, 720);
         buildMixer();
         buildFilters();
         buildVoice();
@@ -440,8 +469,32 @@ struct MS0Editor::Content : public juce::Component
         buildDraw();
         buildFx();
         buildKeyboard();
+        stretchLowerRows();
         setModTab (0);
         setFxTab (0);
+    }
+
+    // La fenetre a ete elargie (1200 -> 1560 px) pour loger l'oscillateur C : les rangees 2 et 3 etaient dessinees en 1200 px,
+    // elles sont etirees ici d'un bloc (positions et largeurs ; les potards gardent leur taille et restent centres).
+    static constexpr float stretch = (float) (MS0Editor::W - 16) / (1200.0f - 16.0f);
+    static int sx (int x) { return 8 + (int) std::lround ((float) (x - 8) * stretch); }
+    static juce::Rectangle<int> SR (int x, int y, int w, int h) { return { sx (x), y, sx (x + w) - sx (x), h }; }
+
+    void stretchLowerRows()
+    {
+        for (auto& p : panels)
+            if (p.r.getY() >= 300)
+                p.r = SR (p.r.getX(), p.r.getY(), p.r.getWidth(), p.r.getHeight());
+        for (auto* c : getChildren())
+        {
+            const auto b = c->getBounds();
+            if (b.getY() < 300 || b.getY() >= MS0Editor::H)
+                continue;
+            if (dynamic_cast<KnobComp*> (c) != nullptr)
+                c->setTopLeftPosition (sx (b.getX() + b.getWidth() / 2) - b.getWidth() / 2, b.getY());
+            else
+                c->setBounds (SR (b.getX(), b.getY(), b.getWidth(), b.getHeight()));
+        }
     }
 
     //------------------------------------------------------------ helpers
@@ -453,12 +506,12 @@ struct MS0Editor::Content : public juce::Component
             q->setValueNotifyingHost (q->convertTo0to1 (plain));
     }
 
-    KnobComp* knob (const juce::String& id, const juce::String& text, int x, int y, int role, std::vector<KnobComp*>* group = nullptr)
+    KnobComp* knob (const juce::String& id, const juce::String& text, int x, int y, int role, std::vector<KnobComp*>* group = nullptr, int w = 60)
     {
         auto* k = new KnobComp (apvts, id, text, Pal::role (role));
         knobs.add (k);
         addAndMakeVisible (k);
-        k->setBounds (x, y, 60, 76);
+        k->setBounds (x, y, w, 76);
         k->onDropSource = [this] (int src, int target) { assignRoute (src, target); };
         k->onRightClick = [this] (KnobComp& kc) { routeMenu (kc); };
         if (group != nullptr) group->push_back (k);
@@ -577,12 +630,12 @@ struct MS0Editor::Content : public juce::Component
     }
 
     //------------------------------------------------------------ construction des modules
-    void tableButton (bool forB, int x, int y, int w)
+    void tableButton (const juce::String& id, int number, int x, int y, int w)
     {
-        const juce::String id = forB ? "tableB" : "tableA";
-        auto* b = button ("", x, y, w, 24, {});
+        auto* b = button ("", x, y, w, 22, {});
         tableButtons.add (b);
-        tableBtnForB.push_back (forB);
+        tableBtnIds.push_back (id);
+        tableBtnNum.push_back (number);
         b->onClick = [this, id, b]
         {
             const auto names = WavetableBank::tableNames();
@@ -649,38 +702,50 @@ struct MS0Editor::Content : public juce::Component
                                                     error.isNotEmpty() ? error : juce::String ("Import impossible."));
     }
 
-    void buildOsc (bool forB, int x0)
+    // o = 0, 1, 2 : oscillateurs A, B, C. Chacun a 3 tables (boutons 1, 2, 3) que le potard MORPH balaie : 0 = table 1, 50 % = table 2, 100 % = table 3.
+    void buildOsc (int o, int x0)
     {
-        const int role = forB ? 4 : 0;
-        panels.push_back ({ { x0, 54, 340, 248 }, forB ? "OSCILLATEUR B" : "OSCILLATEUR A", role });
-        tableButton (forB, x0 + 8, 80, 200);
-        combo (forB ? "warpModeB" : "warpModeA", x0 + 214, 81, 118);
-        auto* w = new WaveView (proc, forB);
+        static const char* tabIds[3][3] = { { "tableA", "tableA2", "tableA3" }, { "tableB", "tableB2", "tableB3" }, { "tableC", "tableC2", "tableC3" } };
+        static const char* posIds[3]  = { "position", "oscBPos", "oscCPos" };
+        static const char* morphIds[3] = { "morphA", "morphB", "morphC" };
+        static const char* warpMode[3] = { "warpModeA", "warpModeB", "warpModeC" };
+        static const char* warpAmt[3]  = { "warpAmtA", "warpAmtB", "warpAmtC" };
+        static const char* octIds[3]   = { "oscAOct", "oscBOct", "oscCOct" };
+        static const char* tuneIds[3]  = { "oscATune", "oscBTune", "oscCTune" };
+        static const char* levelIds[3] = { "oscALevel", "oscBLevel", "oscCLevel" };
+        static const char* titles[3]   = { "OSCILLATEUR A", "OSCILLATEUR B", "OSCILLATEUR C" };
+        const int role = o == 0 ? 0 : o == 1 ? 4 : 5;
+        oscX0[o] = x0;
+        panels.push_back ({ { x0, 54, 352, 248 }, titles[o], role });
+        for (int t = 0; t < 3; ++t)
+            tableButton (tabIds[o][t], t + 1, x0 + 8 + t * 114, 78, 108);
+        combo (warpMode[o], x0 + 8, 104, 150);
+        auto* w = new WaveView (proc, o);
         waves.add (w);
         addAndMakeVisible (w);
-        w->setBounds (x0 + 8, 108, 324, 98);
+        w->setBounds (x0 + 8, 130, 336, 76);
         const int y = 214;
-        knob (forB ? "oscBPos" : "position",  "POSITION", x0 + 6,   y, role);
-        knob (forB ? "warpAmtB" : "warpAmtA", "WARP",     x0 + 70,  y, role);
-        knob (forB ? "oscBOct" : "oscAOct",   "OCTAVE",   x0 + 134, y, role);
-        knob (forB ? "oscBTune" : "oscATune", "ACCORD",   x0 + 198, y, role);
-        knob (forB ? "oscBLevel" : "oscALevel", "NIVEAU", x0 + 262, y, role);
+        const char* labels[6] = { "POSITION", "MORPH", "WARP", "OCTAVE", "ACCORD", "NIVEAU" };
+        const char* ids[6]    = { posIds[o], morphIds[o], warpAmt[o], octIds[o], tuneIds[o], levelIds[o] };
+        for (int i = 0; i < 6; ++i)
+            knob (ids[i], labels[i], x0 + 8 + i * 56, y, role, nullptr, 56);
     }
 
     void buildMixer()
     {
-        panels.push_back ({ { 696, 54, 496, 248 }, "MIXEUR  /  FM  /  BRUIT", 2 });
-        combo ("noiseType", 704, 80, 130);
-        combo ("fmMode", 842, 80, 100);
-        combo ("phaseMode", 950, 80, 120);
+        const int x0 = 1076;
+        panels.push_back ({ { x0, 54, 476, 248 }, "MIXEUR  /  FM  /  BRUIT", 2 });
+        combo ("noiseType", x0 + 8, 80, 130);
+        combo ("fmMode", x0 + 146, 80, 100);
+        combo ("phaseMode", x0 + 254, 80, 120);
         const char* r1[][2] = { { "noiseLevel", "BRUIT" }, { "noiseTone", "TON" }, { "noiseDecay", "DECAY" }, { "subLevel", "SUB" },
                                 { "strLevel", "CORDE" }, { "strDecay", "DUREE" }, { "rsLevel", "RESO" }, { "rsDecay", "DUREE" } };
         const char* r2[][2] = { { "fmAmount", "FM" }, { "fmRatio", "RATIO" }, { "fmEnv", "ENV FM" }, { "ringAmount", "RING" },
                                 { "amAmount", "AM" }, { "pitchEnvAmt", "ENV PITCH" }, { "pitchEnvDecay", "DUREE" }, { "oscPhase", "PHASE" } };
         for (int i = 0; i < 8; ++i)
         {
-            knob (r1[i][0], r1[i][1], 700 + i * 61, 108, 2);
-            knob (r2[i][0], r2[i][1], 700 + i * 61, 188, 2);
+            knob (r1[i][0], r1[i][1], x0 + 6 + i * 58, 108, 2, nullptr, 58);
+            knob (r2[i][0], r2[i][1], x0 + 6 + i * 58, 188, 2, nullptr, 58);
         }
     }
 
@@ -731,21 +796,21 @@ struct MS0Editor::Content : public juce::Component
 
     void buildHeader()
     {
-        prevBtn = button ("<", 330, 12, 30, 26, [this] { stepPreset (-1); });
-        nextBtn = button (">", 700, 12, 30, 26, [this] { stepPreset (+1); });
-        presetBtn = button ("", 364, 12, 332, 26, [this] { presetMenu(); });
+        prevBtn = button ("<", 510, 12, 30, 26, [this] { stepPreset (-1); });
+        nextBtn = button (">", 880, 12, 30, 26, [this] { stepPreset (+1); });
+        presetBtn = button ("", 544, 12, 332, 26, [this] { presetMenu(); });
         auto* ms = new juce::Slider (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
         addAndMakeVisible (ms);
         masterSlider.reset (ms);
-        ms->setBounds (820, 14, 160, 22);
+        ms->setBounds (1180, 14, 160, 22);
         ms->setColour (juce::Slider::trackColourId, Pal::role (0));
         ms->setColour (juce::Slider::thumbColourId, Pal::role (0));
         masterAtt = std::make_unique<APVTS::SliderAttachment> (apvts, "master", *ms);
         const char* sz[] = { "P", "M", "G" };
         for (int i = 0; i < 3; ++i)
-            button (sz[i], 990 + i * 28, 13, 26, 24, [this, i] { if (onSize) onSize (i == 0 ? 0.65f : i == 1 ? 0.85f : 1.0f); });
-        combo ("quality", 1080, 13, 112);
-        kbBtn = button ("CLAVIER", 738, 12, 76, 26, [this] { kbOn = ! kbOn; kbBtn->setToggleState (kbOn, juce::dontSendNotification); if (onKeyboard) onKeyboard (kbOn); });
+            button (sz[i], 1350 + i * 28, 13, 26, 24, [this, i] { if (onSize) onSize (i == 0 ? 0.65f : i == 1 ? 0.85f : 1.0f); });
+        combo ("quality", 1440, 13, 112);
+        kbBtn = button ("CLAVIER", 918, 12, 76, 26, [this] { kbOn = ! kbOn; kbBtn->setToggleState (kbOn, juce::dontSendNotification); if (onKeyboard) onKeyboard (kbOn); });
     }
 
     void buildModulators()
@@ -1031,9 +1096,9 @@ struct MS0Editor::Content : public juce::Component
     void buildKeyboard()
     {
         keyboard = std::make_unique<juce::MidiKeyboardComponent> (proc.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard);
-        keyboard->setAvailableRange (36, 96);
-        keyboard->setKeyWidth (24.0f);
-        keyboard->setLowestVisibleKey (36);
+        keyboard->setAvailableRange (24, 108);                              // 7 octaves : tout le bas du clavier tient dans la fenetre elargie
+        keyboard->setKeyWidth ((float) (MS0Editor::W - 16) / 50.0f);        // 50 touches blanches
+        keyboard->setLowestVisibleKey (24);
         keyboard->setWantsKeyboardFocus (true);
         keyboard->setColour (juce::MidiKeyboardComponent::whiteNoteColourId, Pal::text.withMultipliedBrightness (0.85f));
         keyboard->setColour (juce::MidiKeyboardComponent::blackNoteColourId, Pal::bg.darker (0.4f));
@@ -1086,10 +1151,11 @@ struct MS0Editor::Content : public juce::Component
         const auto names = WavetableBank::tableNames();
         for (int i = 0; i < tableButtons.size(); ++i)
         {
-            const int ti = juce::jlimit (0, names.size() - 1, (int) raw (tableBtnForB[(size_t) i] ? "tableB" : "tableA"));
-            tableButtons[i]->setButtonText (ti >= WavetableBank::numTables
-                                                ? "FICHIER " + juce::String (ti - WavetableBank::numTables + 1) + " : " + proc.getUserTableName (ti - WavetableBank::numTables)
-                                                : names[ti]);
+            const int ti = juce::jlimit (0, names.size() - 1, (int) raw (tableBtnIds[(size_t) i]));
+            tableButtons[i]->setButtonText (juce::String (tableBtnNum[(size_t) i]) + "  "
+                                            + (ti >= WavetableBank::numTables
+                                                   ? "FICHIER " + juce::String (ti - WavetableBank::numTables + 1) + " : " + proc.getUserTableName (ti - WavetableBank::numTables)
+                                                   : names[ti]));
         }
         if (stepGrid != nullptr)
         {
@@ -1132,7 +1198,7 @@ struct MS0Editor::Content : public juce::Component
         g.setFont (Pal::mono (10.0f));
         g.setColour (Pal::dim);
         g.drawText ("ANKS Labs", 16, 34, 120, 12, juce::Justification::centredLeft);
-        g.drawText ("VOLUME", 820, 2, 160, 12, juce::Justification::centredLeft);
+        g.drawText ("VOLUME", 1180, 2, 160, 12, juce::Justification::centredLeft);
         for (const auto& p : panels)
         {
             g.setColour (Pal::panel);
@@ -1143,28 +1209,32 @@ struct MS0Editor::Content : public juce::Component
             g.setFont (Pal::mono (11.0f, true));
             g.drawText (p.title, p.r.getX() + 10, p.r.getY() + 4, p.r.getWidth() - 20, 16, juce::Justification::centredLeft);
         }
+        g.setColour (Pal::dim);
+        g.setFont (Pal::mono (8.5f));
+        for (int o = 0; o < 3; ++o)
+            g.drawText ("MORPH :  0 = 1   50 % = 2   100 % = 3", oscX0[o] + 164, 108, 180, 12, juce::Justification::centredRight);
         if (curModTab == 1)
         {
             for (int l = 0; l < 4; ++l)
             {
                 g.setColour (Pal::role (0));
                 g.setFont (Pal::mono (11.0f, true));
-                g.drawText ("LFO " + juce::String (l + 1), lfoColX (l), 570, lfoColW, 16, juce::Justification::centredLeft);
+                g.drawText ("LFO " + juce::String (l + 1), SR (lfoColX (l), 570, lfoColW, 16), juce::Justification::centredLeft);
             }
             g.setColour (Pal::role (0));
             g.setFont (Pal::mono (11.0f, true));
-            g.drawText ("COMMUN", 606, 570, 140, 16, juce::Justification::centredLeft);
+            g.drawText ("COMMUN", SR (606, 570, 140, 16), juce::Justification::centredLeft);
             g.setColour (Pal::dim);
             g.setFont (Pal::mono (8.5f));
             g.drawFittedText ("MONTEE : les 4 LFO demarrent a zero et montent en ce nombre de secondes.\n\nINTENSITE : envoie LFO 1 sur POSITION de l'oscillateur A (branchement fixe, en plus des routes).",
-                              606, 676, 140, 92, juce::Justification::topLeft, 12);
+                              SR (606, 676, 140, 92), juce::Justification::topLeft, 12);
         }
         if (curModTab == 5)
         {
             g.setColour (Pal::dim);
             g.setFont (Pal::mono (8.5f));
             g.drawFittedText ("Dessine la courbe a la souris dans le cadre ; clic droit = remet a zero.\n\nPAS : nombre de marches (2 a 32).\nLISSAGE : 0 = escalier, 1 = rampe.\n\nBranche la pastille DESSIN sur un potard comme n'importe quelle source.",
-                              548, 684, 196, 84, juce::Justification::topLeft, 12);
+                              SR (548, 684, 196, 84), juce::Justification::topLeft, 12);
         }
         if (curModTab == 4)
         {
@@ -1173,26 +1243,26 @@ struct MS0Editor::Content : public juce::Component
             for (int col = 0; col < 2; ++col)
             {
                 const int x = 16 + col * 364;
-                g.drawText ("SOURCE", x, 578, 80, 11, juce::Justification::centredLeft);
-                g.drawText ("CIBLE", x + 84, 578, 134, 11, juce::Justification::centredLeft);
-                g.drawText ("QUANTITE", x + 222, 578, 108, 11, juce::Justification::centredLeft);
+                g.drawText ("SOURCE", SR (x, 578, 80, 11), juce::Justification::centredLeft);
+                g.drawText ("CIBLE", SR (x + 84, 578, 134, 11), juce::Justification::centredLeft);
+                g.drawText ("QUANTITE", SR (x + 222, 578, 108, 11), juce::Justification::centredLeft);
             }
         }
         if (modMsg.isNotEmpty() && juce::Time::getMillisecondCounter() < modMsgUntil)
         {
             g.setColour (modMsgOk ? juce::Colour (0xff3ddc97) : juce::Colour (0xffd0314a));
             g.setFont (Pal::mono (9.5f, true));
-            g.drawText (modMsg, 330, 463, 424, 14, juce::Justification::centredRight);
+            g.drawText (modMsg, SR (330, 463, 424, 14), juce::Justification::centredRight);
         }
         if (curModTab == 3)
         {
             g.setColour (Pal::dim);
             g.setFont (Pal::mono (8.5f));
-            g.drawText ("TEMPO", 112, 568, 100, 11, juce::Justification::centredLeft);
-            g.drawText ("PAS", 256, 568, 62, 11, juce::Justification::centredLeft);
-            g.drawText ("LONGUEUR", 322, 568, 96, 11, juce::Justification::centredLeft);
-            g.drawText ("DUREE NOTE", 424, 568, 90, 11, juce::Justification::centredLeft);
-            g.drawText ("MOTIF", 520, 568, 90, 11, juce::Justification::centredLeft);
+            g.drawText ("TEMPO", SR (112, 568, 100, 11), juce::Justification::centredLeft);
+            g.drawText ("PAS", SR (256, 568, 62, 11), juce::Justification::centredLeft);
+            g.drawText ("LONGUEUR", SR (322, 568, 96, 11), juce::Justification::centredLeft);
+            g.drawText ("DUREE NOTE", SR (424, 568, 90, 11), juce::Justification::centredLeft);
+            g.drawText ("MOTIF", SR (520, 568, 90, 11), juce::Justification::centredLeft);
         }
     }
 
@@ -1247,7 +1317,9 @@ struct MS0Editor::Content : public juce::Component
     juce::uint32 modMsgUntil = 0;
     KnobComp* lfoRateKnob[4] {};
     juce::Array<juce::TextButton*> tableButtons;
-    std::vector<bool> tableBtnForB;
+    std::vector<juce::String> tableBtnIds;
+    std::vector<int> tableBtnNum;
+    int oscX0[3] {};
     std::vector<std::unique_ptr<APVTS::ComboBoxAttachment>> comboAtt;
     std::unique_ptr<APVTS::ButtonAttachment> monoAtt;
     std::unique_ptr<APVTS::SliderAttachment> masterAtt;
@@ -1339,9 +1411,11 @@ void MS0Editor::filesDropped (const juce::StringArray& files, int x, int)
 {
     if (files.isEmpty())
         return;
-    const float ux = (float) x / ((float) getWidth() / (float) W);      // x dans le repere 1200 px de l'interface
-    const bool forB = ux >= 352.0f && ux < 692.0f;                     // depose sur l'oscillateur B -> FICHIER 2 ; ailleurs -> FICHIER 1 sur A
-    content->loadUserFile (forB ? 1 : 0, juce::File (files[0]), forB ? "tableB" : "tableA");
+    const float ux = (float) x / ((float) getWidth() / (float) W);      // x dans le repere de l'interface (W px)
+    // depose sur l'oscillateur B -> FICHIER 2 (table 1 de B) ; sur C -> FICHIER 2 (table 1 de C) ; ailleurs -> FICHIER 1 sur A
+    if (ux >= 364.0f && ux < 720.0f)       content->loadUserFile (1, juce::File (files[0]), "tableB");
+    else if (ux >= 720.0f && ux < 1076.0f) content->loadUserFile (1, juce::File (files[0]), "tableC");
+    else                                   content->loadUserFile (0, juce::File (files[0]), "tableA");
 }
 
 void MS0Editor::timerCallback()

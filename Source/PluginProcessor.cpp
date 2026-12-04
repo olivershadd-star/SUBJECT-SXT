@@ -366,6 +366,19 @@ static inline float readFrames (const T* a, const T* b, int i0, float fr, float 
 #endif
 
 // x - floor(x) sans appel a floor() (valable pour |x| < 2^62)
+// MORPH : 0 = table 1, 0,5 = table 2, 1 = table 3, fondu entre deux tables voisines. w = 0 : une seule table à lire (coût inchangé).
+struct MorphPick { int t0, t1; float w; };
+static inline MorphPick morphPick (int a, int b, int c, float m) noexcept
+{
+    MorphPick p;
+    if (m < 0.5f) { p.t0 = a; p.t1 = b; p.w = m * 2.0f; }
+    else          { p.t0 = b; p.t1 = c; p.w = (m - 0.5f) * 2.0f; }
+    if (p.w < 0.002f)      { p.t1 = p.t0; p.w = 0.0f; }
+    else if (p.w > 0.998f) { p.t0 = p.t1; p.w = 0.0f; }
+    if (p.t0 == p.t1) p.w = 0.0f;
+    return p;
+}
+
 static inline double wrap01 (double x) noexcept
 {
     const double t = x - (double) (long long) x;
@@ -865,13 +878,19 @@ void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, in
             phasesA[i] = rng.nextDouble();       // phases aléatoires = son plus large
             phasesB[i] = rng.nextDouble();
         }
+        phasesC[0] = phase0;
+        for (size_t i = 1; i < phasesA.size(); ++i)      // C : ses propres phases, tirées de celles de A et B (le hasard des anciens sons reste intact)
+        {
+            const double pc = phasesA[i] * 3.0 + phasesB[i] * 5.0;
+            phasesC[i] = pc - std::floor (pc);
+        }
         phaseSub = 0.0;
         for (auto& pm : phasesM) pm = 0.0;
     }
     else if (phaseMode == 1)
     {
         for (size_t i = 0; i < phasesA.size(); ++i)
-            phasesA[i] = phasesB[i] = phase0;
+            phasesA[i] = phasesB[i] = phasesC[i] = phase0;
         phaseSub = phase0;
     }
 
@@ -1158,6 +1177,11 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
     // --- Tables
     const int tabA = (int) param ("tableA");
     const int tabB = (int) param ("tableB");
+    const int tabC = (int) param ("tableC");
+    const int tabA2 = (int) param ("tableA2"), tabA3 = (int) param ("tableA3");      // MORPH : chaque oscillateur balaie 3 tables
+    const int tabB2 = (int) param ("tableB2"), tabB3 = (int) param ("tableB3");
+    const int tabC2 = (int) param ("tableC2"), tabC3 = (int) param ("tableC3");
+    const float morphA = param ("morphA"), morphB = param ("morphB"), morphC = param ("morphC");
 
     // --- Unison : N oscillateurs désaccordés et répartis dans le champ stéréo
     const int   uni    = juce::jlimit (1, maxUnison, (int) std::round (param ("unison")));
@@ -1189,8 +1213,11 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
     const float  voiceGain = juce::Decibels::decibelsToGain (param ("voiceGain"));
     const float  levelB  = param ("oscBLevel");
     const float  posB    = param ("oscBPos");
+    const float  levelC  = param ("oscCLevel");
+    const float  posC    = param ("oscCPos");
     const double factorA = std::pow (2.0, std::round ((double) param ("oscAOct")) + (double) param ("oscATune") / 1200.0);
     const double factorB = std::pow (2.0, std::round ((double) param ("oscBOct")) + (double) param ("oscBTune") / 1200.0);
+    const double factorC = std::pow (2.0, std::round ((double) param ("oscCOct")) + (double) param ("oscCTune") / 1200.0);
     const float  subAmt  = param ("subLevel");
     const float  strAmt  = param ("strLevel");
     const float  strDecaySec = param ("strDecay");
@@ -1231,8 +1258,10 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
     // --- Warp, FM, ring
     const int   warpModeA  = (int) param ("warpModeA");
     const int   warpModeB  = (int) param ("warpModeB");
+    const int   warpModeC  = (int) param ("warpModeC");
     const float warpAmtA   = param ("warpAmtA");
     const float warpAmtB   = param ("warpAmtB");
+    const float warpAmtC   = param ("warpAmtC");
     const float fmAmount   = param ("fmAmount");
     const float ringAmount = param ("ringAmount");
     const bool  fmSine     = (int) param ("fmMode") == 1;
@@ -1247,9 +1276,9 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
     float detuneNow = detune;
     float keyNorm = 0.0f;
 
-    std::array<double, maxUnison> incA {}, incB {};
+    std::array<double, maxUnison> incA {}, incB {}, incC {};
     double incSub = 0.0;
-    int mipA = 0, mipB = 0;
+    int mipA = 0, mipB = 0, mipC = 0;
 
     auto updatePitch = [&] (int elapsed)
     {
@@ -1261,6 +1290,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
         const double freqBase = 440.0 * std::pow (2.0, (note - 69.0) / 12.0);
         const double freq  = freqBase * factorA;
         const double freqB = freqBase * factorB;
+        const double freqC = freqBase * factorC;
 
         baseFreqNow = freqBase;
         keyOct = (float) ((currentNote - 60.0) / 12.0);
@@ -1282,6 +1312,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
             const double ratio = std::pow (2.0, (double) (offsets[k] * detuneNow + uniSemis[k] * 100.0f) / 1200.0);
             incA[k] = freq / sr * ratio;
             incB[k] = freqB / sr * ratio;
+            incC[k] = freqC / sr * ratio;
         }
         incSub = freqBase / sr * 0.5;                              // sub : une octave en dessous
         if (strAmt > 0.001f)
@@ -1296,6 +1327,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
         const double maxRatio = std::pow (2.0, (double) (detuneNow + maxSemis * 100.0f) / 1200.0);
         mipA = WavetableBank::levelForFrequency (freq * maxRatio);
         mipB = WavetableBank::levelForFrequency (freqB * maxRatio);
+        mipC = WavetableBank::levelForFrequency (freqC * maxRatio);
     };
 
     // LFO : formes classiques + dent de scie descendante, aléatoire par pas (échantillonné-bloqué) et aléatoire lissé
@@ -1376,7 +1408,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
         src[13] = pitchEnvVal;
         src[14] = lfo3;  src[15] = lfo4;  src[16] = drawVal;  src[17] = pressure.load();  src[18] = seqModSm;
 
-        std::array<float, 26> tgt {};
+        std::array<float, 32> tgt {};
         for (int s = 0; s < numSlots; ++s)
         {
             const auto& sl = slots[(size_t) s];
@@ -1413,6 +1445,13 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
         const float posBNow = posB + tgt[2];
         const float levelBNow = juce::jlimit (0.0f, 1.0f, levelB + tgt[7]);
         const float levelANow = juce::jlimit (0.0f, 1.0f, levelA + tgt[25]);
+        const float posCNow = posC + tgt[28];
+        const float levelCNow = juce::jlimit (0.0f, 1.0f, levelC + tgt[30]);
+        const float warpC = juce::jlimit (0.0f, 1.0f, warpAmtC + tgt[31]);
+        const bool  needC = levelCNow > 0.0f;
+        const MorphPick mpA = morphPick (tabA, tabA2, tabA3, juce::jlimit (0.0f, 1.0f, morphA + tgt[26]));
+        const MorphPick mpB = morphPick (tabB, tabB2, tabB3, juce::jlimit (0.0f, 1.0f, morphB + tgt[27]));
+        const MorphPick mpC = morphPick (tabC, tabC2, tabC3, juce::jlimit (0.0f, 1.0f, morphC + tgt[29]));
 
         // Oscillateurs A et B (avec unison) : warp, FM (B fait vibrer la phase de A) et ring (A x B)
         const float warpA = juce::jlimit (0.0f, 1.0f, warpAmtA + tgt[14]);
@@ -1429,13 +1468,28 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
         // Résolution des tables : une fois par échantillon (pas une fois par voix d'unisson)
         const int lvB = mipB + warpMipExtra (warpModeB, warpB);
         const int lvA = juce::jmin (mipA + warpMipExtra (warpModeA, warpA) + (fm > 0.85f ? 8 : (fm > 0.6f ? 6 : (fm > 0.35f ? 4 : (fm > 0.15f ? 2 : 0)))), WavetableBank::numLevels - 1);
-        WavetableBank::Reader rdB, rdMod;
+        const int lvC = mipC + warpMipExtra (warpModeC, warpC);
+        WavetableBank::Reader rdB, rdMod, rdB2, rdMod2, rdC, rdC2, rdA2;
         if (needB)
-            rdB = bank.reader (tabB, posBNow, juce::jmin (lvB, WavetableBank::numLevels - 1));
+        {
+            rdB = bank.reader (mpB.t0, posBNow, juce::jmin (lvB, WavetableBank::numLevels - 1));
+            if (mpB.w > 0.0f) rdB2 = bank.reader (mpB.t1, posBNow, juce::jmin (lvB, WavetableBank::numLevels - 1));
+        }
         if (fm > 0.001f && ! fmSine)
-            rdMod = bank.reader (tabB, posBNow, juce::jmin (lvB + (fm > 0.6f ? 6 : (fm > 0.35f ? 4 : 2)), WavetableBank::numLevels - 1));
-        const WavetableBank::Reader rdA = bank.reader (tabA, posA, lvA);
-        const bool warpOnA = warpModeA > 0 && warpA > 0.0001f, warpOnB = warpModeB > 0 && warpB > 0.0001f;
+        {
+            const int lvMod = juce::jmin (lvB + (fm > 0.6f ? 6 : (fm > 0.35f ? 4 : 2)), WavetableBank::numLevels - 1);
+            rdMod = bank.reader (mpB.t0, posBNow, lvMod);
+            if (mpB.w > 0.0f) rdMod2 = bank.reader (mpB.t1, posBNow, lvMod);
+        }
+        if (needC)
+        {
+            rdC = bank.reader (mpC.t0, posCNow, juce::jmin (lvC, WavetableBank::numLevels - 1));
+            if (mpC.w > 0.0f) rdC2 = bank.reader (mpC.t1, posCNow, juce::jmin (lvC, WavetableBank::numLevels - 1));
+        }
+        const WavetableBank::Reader rdA = bank.reader (mpA.t0, posA, lvA);
+        if (mpA.w > 0.0f) rdA2 = bank.reader (mpA.t1, posA, lvA);
+        const float wA = mpA.w, wB = mpB.w, wC = mpC.w;
+        const bool warpOnA = warpModeA > 0 && warpA > 0.0001f, warpOnB = warpModeB > 0 && warpB > 0.0001f, warpOnC = warpModeC > 0 && warpC > 0.0001f;
 
         auto oscStage = [&] (double step, float& oL, float& oR)
         {
@@ -1447,7 +1501,10 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
             float sB = 0.0f;
             const double phB = warpOnB ? warpPhase (warpModeB, warpB, phasesB[k]) : phasesB[k];
             if (needB)
+            {
                 sB = WavetableBank::read (rdB, phB);
+                if (wB > 0.0f) sB += wB * (WavetableBank::read (rdB2, phB) - sB);
+            }
 
             double phaseA = phasesA[k];
             if (fm > 0.001f && fmSine)
@@ -1459,16 +1516,29 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
             else if (fm > 0.001f)
             {
                 // le modulateur est lu avec moins d'harmoniques : un front raide ferait sauter la phase de A (repliement)
-                const float sMod = WavetableBank::read (rdMod, phB);
+                float sMod = WavetableBank::read (rdMod, phB);
+                if (wB > 0.0f) sMod += wB * (WavetableBank::read (rdMod2, phB) - sMod);
                 phaseA += (double) (fm * 1.5f * sMod);
                 phaseA = wrap01 (phaseA);
             }
 
-            const float sA = WavetableBank::read (rdA, warpOnA ? warpPhase (warpModeA, warpA, phaseA) : phaseA);
+            const double phA = warpOnA ? warpPhase (warpModeA, warpA, phaseA) : phaseA;
+            float sA = WavetableBank::read (rdA, phA);
+            if (wA > 0.0f) sA += wA * (WavetableBank::read (rdA2, phA) - sA);
 
             float s = levelANow * sA * (1.0f - am + am * (0.5f + 0.5f * sB)) + levelBNow * sB;
             if (ring > 0.001f)
                 s += ring * (sA * sB * 1.4f - s);
+
+            if (needC)          // oscillateur C : s'ajoute au mélange, indépendant du FM / ring / AM
+            {
+                const double phC = warpOnC ? warpPhase (warpModeC, warpC, phasesC[k]) : phasesC[k];
+                float sC = WavetableBank::read (rdC, phC);
+                if (wC > 0.0f) sC += wC * (WavetableBank::read (rdC2, phC) - sC);
+                s += levelCNow * sC;
+                phasesC[k] += incC[k] * step;
+                if (phasesC[k] >= 1.0) phasesC[k] -= 1.0;
+            }
 
             oL += s * gainL[k];
             oR += s * gainR[k];
@@ -1487,7 +1557,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
 
         // Le suréchantillonnage ne sert que si FM, ring ou warp créent des harmoniques au-delà de la limite ;
         // sinon les tables (déjà limitées en bande) passent directement, avec le même retard de 16 échantillons.
-        const bool needOs = fm > 0.001f || ring > 0.001f || am > 0.001f || (warpModeA != 0 && warpA > 0.001f) || (warpModeB != 0 && warpB > 0.001f);
+        const bool needOs = fm > 0.001f || ring > 0.001f || am > 0.001f || (warpModeA != 0 && warpA > 0.001f) || (warpModeB != 0 && warpB > 0.001f) || (needC && warpModeC != 0 && warpC > 0.001f);
         if (osOsc > 1 && needOs)
         {
             for (int j = 0; j < osOsc; ++j)
@@ -1981,6 +2051,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout MonSyntheProcessor::createLa
     addFloat  ("fmRatio",  "FM Ratio", NormalisableRange<float> (0.25f, 16.0f, 0.0f, 0.5f), 1.0f);
     addFloat  ("fmEnv",    "FM Env > Indice", NormalisableRange<float> (-1.0f, 1.0f), 0.0f);
     addFloat  ("amAmount", "AM (A par B)", NormalisableRange<float> (0.0f, 1.0f, 0.0f, 0.65f), 0.0f);
+    // Oscillateur C et MORPH (3 tables par oscillateur)
+    addChoice ("tableC",   "Table C", WavetableBank::tableNames(), 0);
+    addFloat  ("oscCPos",  "C Wavetable", unit, 0.5f);
+    addInt    ("oscCOct",  "C Octave", -2, 2, 0);
+    addFloat  ("oscCTune", "C Accord (cents)", NormalisableRange<float> (-100.0f, 100.0f), 0.0f);
+    addFloat  ("oscCLevel", "C Niveau", unit, 0.0f);
+    addChoice ("warpModeC", "Warp C Mode", warpModeNames(), 0);
+    addFloat  ("warpAmtC",  "Warp C", NormalisableRange<float> (0.0f, 1.0f, 0.0f, 0.75f), 0.0f);
+    addChoice ("tableA2", "Table A 2", WavetableBank::tableNames(), 1);
+    addChoice ("tableA3", "Table A 3", WavetableBank::tableNames(), 2);
+    addChoice ("tableB2", "Table B 2", WavetableBank::tableNames(), 1);
+    addChoice ("tableB3", "Table B 3", WavetableBank::tableNames(), 2);
+    addChoice ("tableC2", "Table C 2", WavetableBank::tableNames(), 1);
+    addChoice ("tableC3", "Table C 3", WavetableBank::tableNames(), 2);
+    addFloat  ("morphA", "A Morph", unit, 0.0f);
+    addFloat  ("morphB", "B Morph", unit, 0.0f);
+    addFloat  ("morphC", "C Morph", unit, 0.0f);
     addChoice ("uniMode",  "Unison Mode", StringArray { "LINEAIRE", "EXPO", "SUPER", "OCTAVES", "QUINTES", "MINEUR", "MAJEUR", "CLUSTER" }, 0);
 
     // Unison
@@ -3287,7 +3374,8 @@ juce::StringArray MonSyntheProcessor::modTargetNames()
              "ENV  QTE ENV FILTRE", "ENV  QTE ENV MOD", "ENV  DECAY VOLUME", "ENV  DECAY FILTRE",
              "OSC A  WARP", "OSC B  WARP", "FM/RING  FM", "FM/RING  RING",
              "DISTO  QUANTITE", "BRUIT  NIVEAU", "PITCH  QTE ENV PITCH",
-             "FILTRE 2  CUTOFF", "FILTRE 2  VOYELLE", "LFO  VITESSE", "LFO 2  VITESSE", "OSC A  NIVEAU" };
+             "FILTRE 2  CUTOFF", "FILTRE 2  VOYELLE", "LFO  VITESSE", "LFO 2  VITESSE", "OSC A  NIVEAU",
+             "OSC A  MORPH", "OSC B  MORPH", "OSC C  POSITION", "OSC C  MORPH", "OSC C  NIVEAU", "OSC C  WARP" };
 }
 
 //==============================================================================
