@@ -23,6 +23,7 @@ int main()
                            { "lfo.png", find ("Choeur Lent"), 1 },
                            { "jeu.png", find ("Verre Froid"), 2 },
                            { "routes.png", find ("Acide Plis"), 4 },
+                           { "dessin.png", find ("Acide Plis"), 5 },
                            { "lfo_sync.png", find ("Stab Acide"), 1 },
                            { "seq_note.png", find ("Rave Saw"), 3 },
                            { "seq_mod.png", find ("Acide Plis"), 33 },

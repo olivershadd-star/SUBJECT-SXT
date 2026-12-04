@@ -24,8 +24,8 @@
 ├──────────────────────┴───────────┬──────────┴───────────┬──────────────────┤
 │ FILTRES                          │ UNISON / VOIX        │ INSERT / TIMBRE  │  RANGÉE 2
 ├──────────────────────────────────┴──────────────────────┴──────────────────┤
-│ MODULATEURS  (pastilles + onglets    │ EFFETS / SORTIE                     │  RANGÉE 3
-│ ENVELOPPES · LFO · JEU · SEQ · ROUTES)│ (CHORUS · DELAY · REVERB · PHASER)  │
+│ MODULATEURS  (pastilles + 6 onglets) │ EFFETS / SORTIE                     │  RANGÉE 3
+│ ENVELOPPES·LFO·JEU·SEQ·ROUTES·DESSIN │ (CHORUS · DELAY · REVERB · PHASER)  │
 └──────────────────────────────────────┴─────────────────────────────────────┘
 ```
 
@@ -49,13 +49,31 @@ Le son circule ainsi : **Oscillateurs A + B + bruit + sub → Filtres → Insert
 
 Chaque oscillateur lit une **table d'onde** : une série de 32 formes d'onde qui se fondent l'une dans l'autre.
 
-- **Bouton de table** (grand bouton avec le nom) : choisis la table. Menu par familles (BASIQUE, SPECTRE, ORGUE, VOCAL, PEIGNE, FM, PLIS, SYNC, DIGITAL, RESO, INDUS), plus les tables AKWF.
+- **Bouton de table** (grand bouton avec le nom) : choisis la table. Menu par familles (BASIQUE, SPECTRE, ORGUE, VOCAL, PEIGNE, FM, PLIS, SYNC, DIGITAL, RESO, INDUS), plus les tables AKWF, plus **MES FICHIERS** pour tes propres .wav (voir plus bas).
 - **Menu WARP** (à droite du bouton) : déformation de l'onde. OFF, BEND+, BEND−, SYNC, MIRROR, ASYM, FLIP, QUANT, PWM, WOBBLE.
 - **Dessin** : la forme d'onde en cours, avec la position choisie en surbrillance.
 - **POSITION** : où l'on se trouve dans la table (de la 1re à la 32e forme). C'est le potard qui fait « bouger le timbre ».
 - **WARP** : quantité de déformation du menu WARP.
 - **OCTAVE**, **ACCORD** (en centièmes de demi-ton, ±100) : hauteur.
 - **NIVEAU** : volume de l'oscillateur. **B est à zéro au départ** : monte NIVEAU pour l'entendre.
+
+### Charger tes propres tables (MES FICHIERS)
+
+Deux emplacements, **FICHIER 1** et **FICHIER 2**, reçoivent tes propres fichiers audio.
+
+**Deux façons de charger**
+1. Clique sur le bouton de table de OSC A ou OSC B › **MES FICHIERS** › « Charger un fichier… dans l'emplacement 1 (ou 2) ». Choisis ton fichier : la table se sélectionne toute seule sur cet oscillateur.
+2. Ou **glisse le fichier depuis ton explorateur sur OSC A** (il va dans FICHIER 1) **ou sur OSC B** (FICHIER 2).
+
+Ensuite, le nom de ton fichier apparaît sur le bouton de table et dans le menu MES FICHIERS (« FICHIER 1 : mon_fichier »). Un emplacement vide est grisé dans la liste.
+
+**Quels fichiers**
+- Formats : .wav, .aif, .aiff, .flac. Les fichiers stéréo sont mélangés en mono.
+- Le cas courant : un fichier fait de **formes d'onde de 2048 échantillons mises bout à bout** (le format des tables de Serum). POSITION parcourt alors ces formes. MS0 cherche d'abord 2048 échantillons par forme, puis 1024, 4096, 512, 8192 et 256. Au-delà de 64 formes, MS0 en garde 64 réparties sur la longueur.
+- Un fichier court (jusqu'à 16 384 échantillons) qui ne tombe pas sur ces longueurs est lu comme **une seule forme d'onde** (un seul cycle).
+- Un fichier plus long qui n'est pas un multiple de ces tailles est refusé, avec un message qui l'explique. Maximum : 4 millions d'échantillons.
+
+Le **chemin du fichier est mémorisé** avec le preset ou le projet Ableton : si tu déplaces ou supprimes le fichier, MS0 garde ce qui est déjà chargé mais ne pourra plus le recharger à l'ouverture suivante.
 
 ---
 
@@ -145,7 +163,7 @@ Les autres réglages (hauteur, volume, effets…) ne reçoivent pas de glissé. 
 | **ENV MOD** | Enveloppe de l'onglet ENVELOPPES (MOD) | de 0 à 1 à chaque note |
 | **ENV FILTRE** | Enveloppe FILTRE | de 0 à 1 à chaque note |
 | **ENV PITCH** | La chute de hauteur du MIXEUR | de 0 à 1, très rapide |
-| **DESSIN** | LFO « dessiné » en escalier | voir « limites » en fin de document |
+| **DESSIN** | Une courbe en escalier que tu dessines (onglet DESSIN) | des deux côtés (−1 à +1) |
 | **ALEA** | Une valeur au hasard tirée à chaque nouvelle note | des deux côtés, fixe pendant la note |
 | **MACRO 1 à 4** | Quatre potards à tourner à la main (onglet JEU) | de 0 à 1 |
 | **VELOCITE** | La force avec laquelle tu appuies | de 0 à 1 |
@@ -277,6 +295,16 @@ L'onglet affiche les **12 branchements possibles**, en deux colonnes de six lign
 
 Les branchements faits par glissé apparaissent ici, et inversement. Quand tu choisis une source et une cible sur une ligne vide, la quantité se met toute seule à 50 % pour que ça s'entende.
 
+### DESSIN (la courbe que tu dessines)
+C'est un cinquième LFO, dont tu dessines toi-même la forme. Sa pastille est **DESSIN**.
+- **Cadre** : dessine à la souris. Chaque colonne est une marche ; le haut du cadre = +1, le milieu = 0, le bas = −1. Tire la souris pour tracer en continu. **Clic droit = remet la marche à zéro.**
+- Les boutons **RAMPE, SINUS, ALEA, ESCALIER, PLAT** remplissent d'un coup la courbe de départ (ALEA tire de nouvelles valeurs à chaque clic). Retouche-la ensuite à la souris.
+- **PAS** : nombre de marches utilisées, de 2 à 32.
+- **LISSAGE** : 0 = escalier net, 1 = rampe continue entre les marches.
+- **Menu de synchro** et **VITESSE** : comme pour les LFO (§10). VITESSE est grisé quand la synchro est active.
+- Le cadre indique la durée d'un cycle et celle d'un pas (« 1 CYCLE = 1.000 s (16 pas de 62.5 ms) »). Une ligne violette le parcourt (ralentie au-delà de 8 Hz pour rester lisible).
+- MONTEE ne s'applique pas à DESSIN.
+
 ### SEQ (séquenceur)
 - **PLAY** : lance le séquenceur. **REC** : enregistre ce que tu joues.
 - **TEMPO** (curseur, 40 à 240) : utilisé en application autonome ; dans Ableton, le tempo du projet prend la main.
@@ -308,9 +336,7 @@ Quatre onglets d'effets, chacun avec son **MIX** (0 = effet absent) :
 
 Pour ne pas te faire chercher ce qui n'est pas encore là :
 
-- **DESSIN** : la pastille existe, mais il n'y a pas encore d'écran pour dessiner la courbe. Elle joue pour l'instant son réglage de départ : un escalier descendant de 16 pas, à 1 Hz.
 - **Hauteur et volume** : pas de glissé possible dessus, on les branche par l'onglet **ROUTES**.
 - **Courbe de la modulation** : le moteur sait faire des courbes (douce, en escalier…) mais ni le clic droit ni l'onglet ROUTES ne les proposent.
-- **MES FICHIERS** (tes propres .wav comme tables d'onde) : deux emplacements existent, le chargement n'est pas encore branché dans cette interface.
 - **VITESSE de LFO 3 et 4** : non modulable.
 - **12 branchements au maximum** pour tout le synthé.

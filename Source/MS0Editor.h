@@ -8,7 +8,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-class MS0Editor : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, private juce::Timer
+class MS0Editor : public juce::AudioProcessorEditor, public juce::DragAndDropContainer, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit MS0Editor (MonSyntheProcessor&);
@@ -16,6 +16,8 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;      // depose un .wav sur A ou B : charge dans FICHIER 1 / 2
     void showTabForSnapshot (int modTab, int fxTab);
     void snapshotSetup (bool keyboard, int seqLane);      // outil de capture : clavier, voie affichee, taille pleine
 

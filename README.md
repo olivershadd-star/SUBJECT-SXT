@@ -33,11 +33,17 @@ Synthé à table d'onde, clone de la structure de Massive X : une page, modulati
 - **Clavier** à l'écran (bouton CLAVIER, affiché d'office en application autonome) ; REC enregistre ce que tu joues dans le séquenceur.
 - **Taille** : boutons P / M / G dans l'en-tête (la taille est mémorisée).
 
-## Dernière version : 0.3.1
+## Dernière version : 0.4.1
 
-0.3.1 = 0.3.0 avec un téléchargement plus simple : l'application autonome (`.exe`) est un fichier à part dans la release, et la page de la release explique quoi télécharger.
+Interface plus claire pour la modulation, le son ne change pas :
 
-### Nouveautés de la 0.3.0 : consommation CPU
+- **Onglet LFO** : quatre colonnes titrées, la forme de chaque LFO dessinée avec un point qui court à la bonne vitesse, VITESSE grisé quand la synchro est active.
+- **Onglet ROUTES** : les 12 branchements de modulation en une liste (source, cible, quantité, suppression), avec accès à la hauteur et au volume (vibrato, trémolo).
+- **Onglet DESSIN** : dessine toi-même la courbe d'un LFO à la souris.
+- **MES FICHIERS** : charge tes propres .wav / .flac comme tables d'onde (menu des tables, ou glisser-déposer sur OSC A / OSC B).
+- **Mode d'emploi** complet : `MODE_D_EMPLOI.md` (aussi dans le zip).
+
+### Version 0.3.0 : consommation CPU
 
 Le son ne change pas ; le moteur calcule moins pour le même résultat (environ 40 % de CPU en moins en moyenne, jusqu'à la moitié dans les cas lourds ; démarrage 4 fois plus rapide).
 

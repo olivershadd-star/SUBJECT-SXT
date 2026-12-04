@@ -437,6 +437,7 @@ struct MS0Editor::Content : public juce::Component
         buildModulators();
         buildSeq();
         buildRoutes();
+        buildDraw();
         buildFx();
         buildKeyboard();
         setModTab (0);
@@ -493,9 +494,10 @@ struct MS0Editor::Content : public juce::Component
     static int lfoColX (int l) { return 16 + l * 146; }
 
     // message court affiche dans l'en-tete du panneau MODULATEURS (ex. « 12 routes pleines »)
-    void flashMessage (const juce::String& text)
+    void flashMessage (const juce::String& text, bool ok = false)
     {
         modMsg = text;
+        modMsgOk = ok;
         modMsgUntil = juce::Time::getMillisecondCounter() + 4500;
         repaint();
     }
@@ -599,14 +601,52 @@ struct MS0Editor::Content : public juce::Component
             menu.addSubMenu ("AKWF (CC0)", ak);
             juce::PopupMenu us;
             for (int t = WavetableBank::numTables; t < WavetableBank::totalTables; ++t)
-                us.addItem (1 + t, names[t], true, (int) raw (id) == t);
+            {
+                const int slot = t - WavetableBank::numTables;
+                const bool loaded = proc.getUserTableName (slot) != "(vide)";
+                us.addItem (1 + t, "FICHIER " + juce::String (slot + 1) + " : " + proc.getUserTableName (slot), loaded, (int) raw (id) == t);
+            }
+            us.addSeparator();
+            for (int slot = 0; slot < WavetableBank::numUserTables; ++slot)
+                us.addItem (9001 + slot, "Charger un fichier (.wav .aif .flac) dans l'emplacement " + juce::String (slot + 1) + "...");
             menu.addSubMenu ("MES FICHIERS", us);
             juce::Component::SafePointer<Content> safe (this);
             menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (b), [safe, id] (int r)
             {
-                if (safe != nullptr && r > 0) { safe->setParam (id, (float) (r - 1)); safe->refreshTexts(); }
+                if (safe == nullptr || r <= 0) return;
+                if (r >= 9001) { safe->chooseUserFile (r - 9001, id); return; }
+                safe->setParam (id, (float) (r - 1));
+                safe->refreshTexts();
             });
         };
+    }
+
+    // choisir un fichier audio pour l'emplacement perso `slot` ; la table est ensuite selectionnee sur l'oscillateur concerne
+    void chooseUserFile (int slot, const juce::String& paramId)
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Choisir un fichier audio (table d'onde)", juce::File(), "*.wav;*.aif;*.aiff;*.flac");
+        juce::Component::SafePointer<Content> safe (this);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe, slot, paramId] (const juce::FileChooser& fc)
+                              {
+                                  const auto f = fc.getResult();
+                                  if (safe != nullptr && f.existsAsFile())
+                                      safe->loadUserFile (slot, f, paramId);
+                              });
+    }
+
+    void loadUserFile (int slot, const juce::File& file, const juce::String& paramId)
+    {
+        juce::String error;
+        if (proc.loadUserWavetable (slot, file, error))
+        {
+            setParam (paramId, (float) (WavetableBank::numTables + slot));
+            flashMessage ("FICHIER " + juce::String (slot + 1) + " CHARGE : " + proc.getUserTableName (slot), true);
+            refreshTexts();
+        }
+        else
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "MS0 : fichier non charge",
+                                                    error.isNotEmpty() ? error : juce::String ("Import impossible."));
     }
 
     void buildOsc (bool forB, int x0)
@@ -722,8 +762,8 @@ struct MS0Editor::Content : public juce::Component
             pl->setBounds (16 + col * 82, 512 + row * 28, 78, 24);
             ++i;
         }
-        const char* tabs[] = { "ENVELOPPES", "LFO", "JEU", "SEQ", "ROUTES" };
-        for (int t = 0; t < 5; ++t)
+        const char* tabs[] = { "ENVELOPPES", "LFO", "JEU", "SEQ", "ROUTES", "DESSIN" };
+        for (int t = 0; t < 6; ++t)
             modTabBtn[t] = button (tabs[t], 16 + t * 92, 484, 88, 22, [this, t] { setModTab (t); });
 
         // --- enveloppes
@@ -809,9 +849,9 @@ struct MS0Editor::Content : public juce::Component
     void setModTab (int t)
     {
         curModTab = t;
-        for (int i = 0; i < 5; ++i)
+        for (int i = 0; i < 6; ++i)
             for (auto* c : modTabComps[i]) c->setVisible (i == t);
-        for (int i = 0; i < 5; ++i) modTabBtn[i]->setToggleState (i == t, juce::dontSendNotification);
+        for (int i = 0; i < 6; ++i) modTabBtn[i]->setToggleState (i == t, juce::dontSendNotification);
         repaint();
     }
     void setFxTab (int t)
@@ -928,6 +968,24 @@ struct MS0Editor::Content : public juce::Component
         }
     }
 
+    //------------------------------------------------------------ onglet DESSIN : la courbe du LFO « dessine »
+    void buildDraw()
+    {
+        auto& tab = modTabComps[5];
+        drawView = std::make_unique<DrawLfoView> (proc);
+        addAndMakeVisible (*drawView);
+        drawView->setBounds (16, 572, 520, 158);
+        tab.push_back (drawView.get());
+        const char* names[5] = { "RAMPE", "SINUS", "ALEA", "ESCALIER", "PLAT" };
+        for (int i = 0; i < 5; ++i)
+            tab.push_back (button (names[i], 16 + i * 104, 738, 100, 22, [this, i] { drawView->setShape (i); }));
+        tab.push_back (combo ("dwSync", 548, 574, 196));
+        drawRateKnob = knob ("dwRate", "VITESSE", 548, 604, 3);
+        tab.push_back (drawRateKnob);
+        tab.push_back (knob ("dwSmooth", "LISSAGE", 616, 604, 3));
+        tab.push_back (knob ("dwSteps", "PAS", 684, 604, 3));
+    }
+
     int seqLength() const { return juce::jlimit (1, StepSequencerData::maxBars, (int) raw ("seqBars") + 1) * 16; }
 
     void randomizeLane()
@@ -1027,7 +1085,12 @@ struct MS0Editor::Content : public juce::Component
     {
         const auto names = WavetableBank::tableNames();
         for (int i = 0; i < tableButtons.size(); ++i)
-            tableButtons[i]->setButtonText (names[juce::jlimit (0, names.size() - 1, (int) raw (tableBtnForB[(size_t) i] ? "tableB" : "tableA"))]);
+        {
+            const int ti = juce::jlimit (0, names.size() - 1, (int) raw (tableBtnForB[(size_t) i] ? "tableB" : "tableA"));
+            tableButtons[i]->setButtonText (ti >= WavetableBank::numTables
+                                                ? "FICHIER " + juce::String (ti - WavetableBank::numTables + 1) + " : " + proc.getUserTableName (ti - WavetableBank::numTables)
+                                                : names[ti]);
+        }
         if (stepGrid != nullptr)
         {
             for (int i = 0; i < 6; ++i) laneBtn[i]->setToggleState (stepGrid->lane == i, juce::dontSendNotification);
@@ -1044,6 +1107,13 @@ struct MS0Editor::Content : public juce::Component
                     lfoRateKnob[l]->slider.setEnabled (! synced);
                     lfoRateKnob[l]->setAlpha (synced ? 0.4f : 1.0f);
                 }
+            if (drawRateKnob != nullptr)
+            {
+                const bool synced = (int) raw ("dwSync") > 0;
+                drawRateKnob->label.setText (synced ? "SYNCHRO" : "VITESSE", juce::dontSendNotification);
+                drawRateKnob->slider.setEnabled (! synced);
+                drawRateKnob->setAlpha (synced ? 0.4f : 1.0f);
+            }
             if (modTabBtn[4] != nullptr)
                 modTabBtn[4]->setButtonText ("ROUTES " + juce::String (usedRoutes()) + "/" + juce::String (numSlots));
         }
@@ -1089,6 +1159,13 @@ struct MS0Editor::Content : public juce::Component
             g.drawFittedText ("MONTEE : les 4 LFO demarrent a zero et montent en ce nombre de secondes.\n\nINTENSITE : envoie LFO 1 sur POSITION de l'oscillateur A (branchement fixe, en plus des routes).",
                               606, 676, 140, 92, juce::Justification::topLeft, 12);
         }
+        if (curModTab == 5)
+        {
+            g.setColour (Pal::dim);
+            g.setFont (Pal::mono (8.5f));
+            g.drawFittedText ("Dessine la courbe a la souris dans le cadre ; clic droit = remet a zero.\n\nPAS : nombre de marches (2 a 32).\nLISSAGE : 0 = escalier, 1 = rampe.\n\nBranche la pastille DESSIN sur un potard comme n'importe quelle source.",
+                              548, 684, 196, 84, juce::Justification::topLeft, 12);
+        }
         if (curModTab == 4)
         {
             g.setColour (Pal::dim);
@@ -1103,7 +1180,7 @@ struct MS0Editor::Content : public juce::Component
         }
         if (modMsg.isNotEmpty() && juce::Time::getMillisecondCounter() < modMsgUntil)
         {
-            g.setColour (juce::Colour (0xffd0314a));
+            g.setColour (modMsgOk ? juce::Colour (0xff3ddc97) : juce::Colour (0xffd0314a));
             g.setFont (Pal::mono (9.5f, true));
             g.drawText (modMsg, 330, 463, 424, 14, juce::Justification::centredRight);
         }
@@ -1160,6 +1237,10 @@ struct MS0Editor::Content : public juce::Component
     juce::OwnedArray<WaveView> waves;
     juce::OwnedArray<EnvView> envViews;
     juce::OwnedArray<LfoView> lfoViews;
+    std::unique_ptr<DrawLfoView> drawView;
+    KnobComp* drawRateKnob = nullptr;
+    std::unique_ptr<juce::FileChooser> chooser;
+    bool modMsgOk = false;
     std::vector<std::unique_ptr<juce::Slider>> routeSliders;
     std::vector<std::unique_ptr<APVTS::SliderAttachment>> routeAmtAtt;
     juce::String modMsg;
@@ -1173,9 +1254,9 @@ struct MS0Editor::Content : public juce::Component
     std::unique_ptr<juce::Slider> masterSlider;
     std::unique_ptr<FilterView> filterView;
     juce::TextButton *prevBtn = nullptr, *nextBtn = nullptr, *presetBtn = nullptr;
-    juce::TextButton* modTabBtn[5] {};
+    juce::TextButton* modTabBtn[6] {};
     juce::TextButton* fxTabBtn[4] {};
-    std::vector<juce::Component*> modTabComps[5], fxTabComps[4];
+    std::vector<juce::Component*> modTabComps[6], fxTabComps[4];
     int curModTab = 0, curFxTab = 0, presetIdx = 0;
     std::function<void (float)> onSize;
     std::function<void (bool)> onKeyboard;
@@ -1241,6 +1322,26 @@ void MS0Editor::resized()
 {
     content->setBounds (0, 0, W, contentH());
     content->setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) W));
+}
+
+bool MS0Editor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& f : files)
+    {
+        const auto ext = juce::File (f).getFileExtension().toLowerCase();
+        if (ext == ".wav" || ext == ".aif" || ext == ".aiff" || ext == ".flac")
+            return true;
+    }
+    return false;
+}
+
+void MS0Editor::filesDropped (const juce::StringArray& files, int x, int)
+{
+    if (files.isEmpty())
+        return;
+    const float ux = (float) x / ((float) getWidth() / (float) W);      // x dans le repere 1200 px de l'interface
+    const bool forB = ux >= 352.0f && ux < 692.0f;                     // depose sur l'oscillateur B -> FICHIER 2 ; ailleurs -> FICHIER 1 sur A
+    content->loadUserFile (forB ? 1 : 0, juce::File (files[0]), forB ? "tableB" : "tableA");
 }
 
 void MS0Editor::timerCallback()
