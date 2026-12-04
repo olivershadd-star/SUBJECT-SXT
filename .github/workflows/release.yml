@@ -41,6 +41,7 @@ jobs:
           2. Le clavier est affiche en bas (touches de l'ordinateur : A Z E R T... / Q S D F G...).
           3. Onglet SEQ (panneau du bas a gauche) : bouton PLAY pour lancer le sequenceur.
           TXT
+          cp MODE_D_EMPLOI.md "$D/MODE-D-EMPLOI.md"
           7z a "$D.zip" "$D" > /dev/null
           cp "$D/MS0-Standalone.exe" "MS0-Standalone-v$V.exe"
       - name: Publier

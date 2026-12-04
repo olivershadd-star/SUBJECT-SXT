@@ -5,6 +5,8 @@
 **Lien direct : https://github.com/olivershadd-star/MS0/releases/latest**
 (c'est toujours la dernière version ; sur la page, descends jusqu'à « Assets »)
 
+**Mode d'emploi : [MODE_D_EMPLOI.md](MODE_D_EMPLOI.md)** (toute l'interface, les LFO et la modulation expliqués)
+
 ## Installer en 3 étapes
 
 Dans « Assets » tu trouves deux fichiers :
