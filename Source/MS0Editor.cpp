@@ -193,6 +193,80 @@ struct EnvView : public juce::Component
     juce::Colour colour;
 };
 
+struct LfoView : public juce::Component
+{
+    LfoView (MonSyntheProcessor& p, juce::String sh, juce::String sy, juce::String rt, juce::Colour c)
+        : proc (p), shapeId (std::move (sh)), syncId (std::move (sy)), rateId (std::move (rt)), colour (c) {}
+
+    // memes formes que le moteur ; pour les deux formes « hasard » on montre des valeurs fixes (apercu)
+    static float shapeAt (int shape, float ph, int cycle)
+    {
+        static const float rnd[8] = { 0.6f, -0.8f, 0.2f, 0.9f, -0.4f, -0.9f, 0.5f, -0.2f };
+        switch (shape)
+        {
+            case 0:  return std::sin (ph * juce::MathConstants<float>::twoPi);
+            case 1:  return 1.0f - 4.0f * std::abs (ph - 0.5f);
+            case 2:  return 2.0f * ph - 1.0f;
+            case 3:  return ph < 0.5f ? 1.0f : -1.0f;
+            case 4:  return 1.0f - 2.0f * ph;
+            case 5:  return rnd[cycle & 7];
+            default: { const float a = rnd[cycle & 7], b = rnd[(cycle + 1) & 7]; return a + (b - a) * (ph * ph * (3.0f - 2.0f * ph)); }
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (r, 4.0f);
+        const int shape = juce::jlimit (0, 6, (int) proc.apvts.getRawParameterValue (shapeId)->load());
+        const int sync = juce::jlimit (0, 8, (int) proc.apvts.getRawParameterValue (syncId)->load());
+        const float rate = proc.apvts.getRawParameterValue (rateId)->load();
+        auto in = r.reduced (6.0f, 4.0f);
+        in.removeFromTop (11.0f);                       // bande du haut : vitesse ou valeur de synchro
+        const int cycles = shape >= 5 ? 4 : 2;
+        auto Y = [&] (float v) { return in.getCentreY() - v * in.getHeight() * 0.5f; };
+
+        g.setColour (Pal::dim.withAlpha (0.35f));
+        g.drawHorizontalLine ((int) in.getCentreY(), in.getX(), in.getRight());
+        for (int k = 1; k < cycles; ++k)
+            g.drawVerticalLine ((int) (in.getX() + in.getWidth() * (float) k / (float) cycles), in.getY(), in.getBottom());
+
+        juce::Path p;
+        const int n = juce::jmax (16, (int) in.getWidth() * 2);
+        for (int i = 0; i <= n; ++i)
+        {
+            const float u = (float) i / (float) n, t = u * (float) cycles;
+            const int k = juce::jmin (cycles - 1, (int) t);
+            const float v = shapeAt (shape, t - (float) k, k);
+            const float x = in.getX() + in.getWidth() * u;
+            if (i == 0) p.startNewSubPath (x, Y (v)); else p.lineTo (x, Y (v));
+        }
+        g.setColour (colour);
+        g.strokePath (p, juce::PathStrokeType (1.8f));
+
+        // point qui court a la vraie vitesse du reglage (apercu : chaque note, elle, repart de son propre depart)
+        static const double beats[] = { 0.0, 16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.125 };
+        const double bpm = juce::jmax (20.0, proc.getHostBpm());
+        const double f = sync == 0 ? (double) rate : (bpm / 60.0) / beats[sync];
+        const double secs = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        const double pos = std::fmod (secs * f / (double) cycles, 1.0);
+        const float t = (float) (pos * cycles);
+        const int k = juce::jmin (cycles - 1, (int) t);
+        const float x = in.getX() + in.getWidth() * (float) pos;
+        g.setColour (juce::Colours::white);
+        g.fillEllipse (x - 3.5f, Y (shapeAt (shape, t - (float) k, k)) - 3.5f, 7.0f, 7.0f);
+
+        g.setFont (Pal::mono (9.0f));
+        g.setColour (Pal::text.withAlpha (0.85f));
+        g.drawText (sync == 0 ? juce::String (rate, 2) + " Hz" : MonSyntheProcessor::lfoSyncNames()[sync],
+                    r.toNearestInt().reduced (6, 2), juce::Justification::topRight);
+    }
+    MonSyntheProcessor& proc;
+    juce::String shapeId, syncId, rateId;
+    juce::Colour colour;
+};
+
 struct FilterView : public juce::Component
 {
     explicit FilterView (MonSyntheProcessor& p) : proc (p) {}
@@ -362,6 +436,7 @@ struct MS0Editor::Content : public juce::Component
         buildInsert();
         buildModulators();
         buildSeq();
+        buildRoutes();
         buildFx();
         buildKeyboard();
         setModTab (0);
@@ -414,6 +489,27 @@ struct MS0Editor::Content : public juce::Component
 
     //------------------------------------------------------------ routes de modulation
     static constexpr int numSlots = SynthVoice::numMixSlots;
+    static constexpr int lfoColW = 140;
+    static int lfoColX (int l) { return 16 + l * 146; }
+
+    // message court affiche dans l'en-tete du panneau MODULATEURS (ex. « 12 routes pleines »)
+    void flashMessage (const juce::String& text)
+    {
+        modMsg = text;
+        modMsgUntil = juce::Time::getMillisecondCounter() + 4500;
+        repaint();
+    }
+    int usedRoutes() const
+    {
+        int n = 0;
+        for (int s = 1; s <= numSlots; ++s)
+        {
+            const juce::String m = "mx" + juce::String (s);
+            if ((int) raw (m + "Src") > 0 && (int) raw (m + "Dst") > 0 && std::abs (raw (m + "Amt")) > 0.001f)
+                ++n;
+        }
+        return n;
+    }
 
     void assignRoute (int src, int target)
     {
@@ -432,6 +528,8 @@ struct MS0Editor::Content : public juce::Component
             setParam (n + "Dst", (float) target);
             setParam (n + "Amt", 0.5f);
         }
+        else
+            flashMessage ("12 ROUTES PLEINES : retire-en une (onglet ROUTES, bouton x)");
         repaint();
     }
 
@@ -624,8 +722,8 @@ struct MS0Editor::Content : public juce::Component
             pl->setBounds (16 + col * 82, 512 + row * 28, 78, 24);
             ++i;
         }
-        const char* tabs[] = { "ENVELOPPES", "LFO", "JEU", "SEQ" };
-        for (int t = 0; t < 4; ++t)
+        const char* tabs[] = { "ENVELOPPES", "LFO", "JEU", "SEQ", "ROUTES" };
+        for (int t = 0; t < 5; ++t)
             modTabBtn[t] = button (tabs[t], 16 + t * 92, 484, 88, 22, [this, t] { setModTab (t); });
 
         // --- enveloppes
@@ -650,22 +748,25 @@ struct MS0Editor::Content : public juce::Component
             }
         }
         modTabComps[0].push_back (knob ("modAmount", "QTE MOD", 700, 584, 2));
-        // --- LFO
+        // --- LFO : quatre colonnes titrees (le titre est dessine dans paint), un dessin anime par LFO, un bloc commun a droite
         const char* sh[] = { "lfoShape", "lfo2Shape", "lfo3Shape", "lfo4Shape" };
         const char* sy[] = { "lfoSync", "lfo2Sync", "lfo3Sync", "lfo4Sync" };
         const char* rt[] = { "lfoRate", "lfo2Rate", "lfo3Rate", "lfo4Rate" };
         for (int l = 0; l < 4; ++l)
         {
-            const int x = 16 + l * 184;
-            modTabComps[1].push_back (combo (sh[l], x, 590, 170));
-            modTabComps[1].push_back (combo (sy[l], x, 616, 170));
-            modTabComps[1].push_back (knob (rt[l], "VITESSE", x, 650, 0));
-            if (l == 0)
-            {
-                modTabComps[1].push_back (knob ("lfoDepth", "INTENSITE", x + 60, 650, 0));
-                modTabComps[1].push_back (knob ("lfoFade", "MONTEE", x + 120, 650, 0));
-            }
+            const int x = lfoColX (l);
+            modTabComps[1].push_back (combo (sh[l], x, 590, lfoColW));
+            modTabComps[1].push_back (combo (sy[l], x, 616, lfoColW));
+            auto* lv = new LfoView (proc, sh[l], sy[l], rt[l], Pal::role (0));
+            addAndMakeVisible (lv);
+            lfoViews.add (lv);
+            lv->setBounds (x, 642, lfoColW, 48);
+            modTabComps[1].push_back (lv);
+            lfoRateKnob[l] = knob (rt[l], "VITESSE", x + (lfoColW - 60) / 2, 692, 0);
+            modTabComps[1].push_back (lfoRateKnob[l]);
         }
+        modTabComps[1].push_back (knob ("lfoFade", "MONTEE", 606, 596, 0));
+        modTabComps[1].push_back (knob ("lfoDepth", "INTENSITE", 676, 596, 0));
         // --- jeu
         const char* mc[][2] = { { "macro1", "MACRO 1" }, { "macro2", "MACRO 2" }, { "macro3", "MACRO 3" }, { "macro4", "MACRO 4" },
                                 { "velAmp", "VEL VOL" }, { "velFilter", "VEL FILTRE" }, { "ampKey", "NIV CLAVIER" }, { "bendRange", "BEND" } };
@@ -708,9 +809,9 @@ struct MS0Editor::Content : public juce::Component
     void setModTab (int t)
     {
         curModTab = t;
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 5; ++i)
             for (auto* c : modTabComps[i]) c->setVisible (i == t);
-        for (int i = 0; i < 4; ++i) modTabBtn[i]->setToggleState (i == t, juce::dontSendNotification);
+        for (int i = 0; i < 5; ++i) modTabBtn[i]->setToggleState (i == t, juce::dontSendNotification);
         repaint();
     }
     void setFxTab (int t)
@@ -780,6 +881,51 @@ struct MS0Editor::Content : public juce::Component
         addAndMakeVisible (*stepGrid);
         stepGrid->setBounds (16, 638, 704, 128);
         tab.push_back (stepGrid.get());
+    }
+
+    //------------------------------------------------------------ onglet ROUTES : les 12 branchements, editables
+    void buildRoutes()
+    {
+        auto& tab = modTabComps[4];
+        const int colW = 356, rowH = 29, y0 = 592;
+        for (int s = 1; s <= numSlots; ++s)
+        {
+            const juce::String n = "mx" + juce::String (s);
+            const int col = (s - 1) / 6, row = (s - 1) % 6;
+            const int x = 16 + col * (colW + 8), y = y0 + row * rowH;
+            auto* cs = combo (n + "Src", x, y, 80);
+            auto* cd = combo (n + "Dst", x + 84, y, 134);
+            tab.push_back (cs);
+            tab.push_back (cd);
+
+            auto* sl = new juce::Slider (juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight);
+            sl->setTextBoxStyle (juce::Slider::TextBoxRight, false, 38, 22);
+            sl->setBounds (x + 222, y, 108, 22);
+            addAndMakeVisible (sl);
+            routeSliders.push_back (std::unique_ptr<juce::Slider> (sl));
+            routeAmtAtt.push_back (std::make_unique<APVTS::SliderAttachment> (apvts, n + "Amt", *sl));
+            sl->textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + "%"; };
+            sl->valueFromTextFunction = [] (const juce::String& t) { return (double) t.retainCharacters ("-0123456789.").getFloatValue() / 100.0; };
+            sl->updateText();
+            tab.push_back (sl);
+
+            tab.push_back (button ("x", x + 334, y, 22, 22, [this, n]
+            {
+                setParam (n + "Amt", 0.0f);
+                setParam (n + "Src", 0.0f);
+                setParam (n + "Dst", 0.0f);
+                repaint();
+            }));
+
+            // une source et une cible choisies dans la liste : si la quantite est a zero, on la met a 50 % pour que ca s'entende
+            auto fill = [this, n]
+            {
+                if ((int) raw (n + "Src") > 0 && (int) raw (n + "Dst") > 0 && std::abs (raw (n + "Amt")) < 0.001f)
+                    setParam (n + "Amt", 0.5f);
+            };
+            cs->onChange = fill;
+            cd->onChange = fill;
+        }
     }
 
     int seqLength() const { return juce::jlimit (1, StepSequencerData::maxBars, (int) raw ("seqBars") + 1) * 16; }
@@ -888,6 +1034,19 @@ struct MS0Editor::Content : public juce::Component
             for (int i = 0; i < 4; ++i) pageBtn[i]->setToggleState (stepGrid->page == i, juce::dontSendNotification);
             for (int i = 0; i < 8; ++i) patBtn[i]->setToggleState (proc.sequencer.currentPattern() == i, juce::dontSendNotification);
         }
+        {
+            static const char* sy[] = { "lfoSync", "lfo2Sync", "lfo3Sync", "lfo4Sync" };
+            for (int l = 0; l < 4; ++l)
+                if (lfoRateKnob[l] != nullptr)
+                {
+                    const bool synced = (int) raw (sy[l]) > 0;
+                    lfoRateKnob[l]->label.setText (synced ? "SYNCHRO" : "VITESSE", juce::dontSendNotification);
+                    lfoRateKnob[l]->slider.setEnabled (! synced);
+                    lfoRateKnob[l]->setAlpha (synced ? 0.4f : 1.0f);
+                }
+            if (modTabBtn[4] != nullptr)
+                modTabBtn[4]->setButtonText ("ROUTES " + juce::String (usedRoutes()) + "/" + juce::String (numSlots));
+        }
         const int n = MonSyntheProcessor::getNumFactoryPresets();
         presetBtn->setButtonText (n > 0 ? MonSyntheProcessor::getFactoryPresetName (juce::jlimit (0, n - 1, presetIdx)) : juce::String ("---"));
         repaint();
@@ -913,6 +1072,40 @@ struct MS0Editor::Content : public juce::Component
             g.setColour (Pal::role (p.role));
             g.setFont (Pal::mono (11.0f, true));
             g.drawText (p.title, p.r.getX() + 10, p.r.getY() + 4, p.r.getWidth() - 20, 16, juce::Justification::centredLeft);
+        }
+        if (curModTab == 1)
+        {
+            for (int l = 0; l < 4; ++l)
+            {
+                g.setColour (Pal::role (0));
+                g.setFont (Pal::mono (11.0f, true));
+                g.drawText ("LFO " + juce::String (l + 1), lfoColX (l), 570, lfoColW, 16, juce::Justification::centredLeft);
+            }
+            g.setColour (Pal::role (0));
+            g.setFont (Pal::mono (11.0f, true));
+            g.drawText ("COMMUN", 606, 570, 140, 16, juce::Justification::centredLeft);
+            g.setColour (Pal::dim);
+            g.setFont (Pal::mono (8.5f));
+            g.drawFittedText ("MONTEE : les 4 LFO demarrent a zero et montent en ce nombre de secondes.\n\nINTENSITE : envoie LFO 1 sur POSITION de l'oscillateur A (branchement fixe, en plus des routes).",
+                              606, 676, 140, 92, juce::Justification::topLeft, 12);
+        }
+        if (curModTab == 4)
+        {
+            g.setColour (Pal::dim);
+            g.setFont (Pal::mono (8.5f));
+            for (int col = 0; col < 2; ++col)
+            {
+                const int x = 16 + col * 364;
+                g.drawText ("SOURCE", x, 578, 80, 11, juce::Justification::centredLeft);
+                g.drawText ("CIBLE", x + 84, 578, 134, 11, juce::Justification::centredLeft);
+                g.drawText ("QUANTITE", x + 222, 578, 108, 11, juce::Justification::centredLeft);
+            }
+        }
+        if (modMsg.isNotEmpty() && juce::Time::getMillisecondCounter() < modMsgUntil)
+        {
+            g.setColour (juce::Colour (0xffd0314a));
+            g.setFont (Pal::mono (9.5f, true));
+            g.drawText (modMsg, 330, 463, 424, 14, juce::Justification::centredRight);
         }
         if (curModTab == 3)
         {
@@ -966,6 +1159,12 @@ struct MS0Editor::Content : public juce::Component
     juce::OwnedArray<SourcePill> pills;
     juce::OwnedArray<WaveView> waves;
     juce::OwnedArray<EnvView> envViews;
+    juce::OwnedArray<LfoView> lfoViews;
+    std::vector<std::unique_ptr<juce::Slider>> routeSliders;
+    std::vector<std::unique_ptr<APVTS::SliderAttachment>> routeAmtAtt;
+    juce::String modMsg;
+    juce::uint32 modMsgUntil = 0;
+    KnobComp* lfoRateKnob[4] {};
     juce::Array<juce::TextButton*> tableButtons;
     std::vector<bool> tableBtnForB;
     std::vector<std::unique_ptr<APVTS::ComboBoxAttachment>> comboAtt;
@@ -974,9 +1173,9 @@ struct MS0Editor::Content : public juce::Component
     std::unique_ptr<juce::Slider> masterSlider;
     std::unique_ptr<FilterView> filterView;
     juce::TextButton *prevBtn = nullptr, *nextBtn = nullptr, *presetBtn = nullptr;
-    juce::TextButton* modTabBtn[4] {};
+    juce::TextButton* modTabBtn[5] {};
     juce::TextButton* fxTabBtn[4] {};
-    std::vector<juce::Component*> modTabComps[4], fxTabComps[4];
+    std::vector<juce::Component*> modTabComps[5], fxTabComps[4];
     int curModTab = 0, curFxTab = 0, presetIdx = 0;
     std::function<void (float)> onSize;
     std::function<void (bool)> onKeyboard;

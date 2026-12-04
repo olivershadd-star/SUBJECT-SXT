@@ -1,6 +1,6 @@
 # MS0 — Mode d'emploi
 
-*MS0 par ANKS Labs, version 0.3.x. Tout tient sur une seule page. Ce document suit l'écran de haut en bas, puis détaille la modulation et les LFO.*
+*MS0 par ANKS Labs, version 0.4.x. Tout tient sur une seule page. Ce document suit l'écran de haut en bas, puis détaille la modulation et les LFO.*
 
 ---
 
@@ -25,7 +25,7 @@
 │ FILTRES                          │ UNISON / VOIX        │ INSERT / TIMBRE  │  RANGÉE 2
 ├──────────────────────────────────┴──────────────────────┴──────────────────┤
 │ MODULATEURS  (pastilles + onglets    │ EFFETS / SORTIE                     │  RANGÉE 3
-│ ENVELOPPES · LFO · JEU · SEQ)        │ (CHORUS · DELAY · REVERB · PHASER)  │
+│ ENVELOPPES · LFO · JEU · SEQ · ROUTES)│ (CHORUS · DELAY · REVERB · PHASER)  │
 └──────────────────────────────────────┴─────────────────────────────────────┘
 ```
 
@@ -117,10 +117,11 @@ C'est le cœur de MS0. Le principe : une **source** (un LFO, une enveloppe, une 
 2. **Glisse une pastille sur un potard** et lâche. Le potard reçoit un **arc blanc** : il est modulé, à **+50 %** au départ.
 3. **Clic droit sur le potard** : le menu montre les sources branchées. Choisis une source pour fixer sa quantité (−100 % à +100 %, un négatif inverse l'effet) ou **Retirer**. « Ajouter une source » permet d'en brancher une autre sans glisser.
 4. Relâcher la même pastille sur le même potard remet sa quantité à +50 %.
+5. Pour **voir et régler tous les branchements d'un coup**, ouvre l'onglet **ROUTES** (§11).
 
 À savoir :
 - On peut brancher **plusieurs sources sur un même potard**. Leurs effets s'additionnent.
-- Il y a **12 branchements au maximum** pour tout le synthé. Quand c'est plein, un nouveau glissé ne fait rien et ne prévient pas : retire-en un (clic droit › Retirer).
+- Il y a **12 branchements au maximum** pour tout le synthé. L'onglet affiche le compte (« ROUTES 5/12 »). Quand c'est plein, un nouveau glissé ne branche rien et un message rouge s'affiche en haut de la zone MODULATEURS : retire-en un (bouton **x** de l'onglet ROUTES, ou clic droit › Retirer).
 - L'arc blanc indique seulement « ce potard est modulé » et dans quel sens. Son dessin est indicatif : avec un LFO, le potard bouge des deux côtés de sa position.
 - La modulation s'ajoute au réglage du potard. Le potard reste le « centre » autour duquel ça bouge.
 
@@ -134,7 +135,7 @@ C'est le cœur de MS0. Le principe : une **source** (un LFO, une enveloppe, une 
 | Unison / Insert | DESACCORD, QUANTITE (distorsion) |
 | Modulateurs | QTE MOD (onglet ENVELOPPES), VITESSE du LFO 1, VITESSE du LFO 2 |
 
-Les autres potards (hauteur, volume, effets…) ne se modulent pas par glissé dans cette version.
+Les autres réglages (hauteur, volume, effets…) ne reçoivent pas de glissé. Pour la **hauteur** (vibrato) et le **volume** (trémolo), passe par l'onglet **ROUTES** : la cible peut y être n'importe quel réglage du moteur.
 
 ### Les sources (les pastilles)
 
@@ -164,6 +165,8 @@ Une source à pleine course (100 %) déplace la cible de :
 | RESO | ±4 sur l'échelle de résonance |
 | DESACCORD | ±50 centièmes de demi-ton |
 | VITESSE d'un LFO | ×8 (ou ÷8 si négatif) |
+| PITCH HAUTEUR (onglet ROUTES) | ±12 demi-tons (3 % = ±0,36 demi-ton) |
+| AMP VOLUME (onglet ROUTES) | ±100 % du volume (50 % = le volume oscille entre ½ et 1,5 fois) |
 
 Un LFO à 50 % fait donc bouger la coupure de ±2,5 octaves autour du réglage du potard.
 
@@ -177,15 +180,18 @@ MS0 en a **quatre**. Ils se règlent dans l'onglet **LFO** de la zone MODULATEUR
 
 ### Où est quoi
 
-L'onglet LFO montre **quatre colonnes identiques, de gauche à droite : LFO 1, LFO 2, LFO 3, LFO 4.** (L'écran n'écrit pas leur numéro : c'est l'ordre.) Chaque colonne a :
+L'onglet LFO montre **quatre colonnes titrées LFO 1, LFO 2, LFO 3, LFO 4**, puis un bloc **COMMUN** à droite. Chaque colonne a :
 
 | Réglage | Rôle |
 |---|---|
 | **Menu du haut : la forme** | Sinus, Triangle, Saw, Carré, Saw bas, Hasard pas, Hasard lisse |
 | **Menu du bas : la synchro** | LIBRE, ou une durée musicale (4 MES, 2 MES, 1 MES, 1/2, 1/4, 1/8, 1/16, 1/32) |
-| **VITESSE** | Vitesse en hertz (0,05 à 20 cycles par seconde). **Ne sert que si la synchro est sur LIBRE.** |
+| **Dessin** | La forme choisie, sur deux cycles (quatre pour les formes « Hasard »). Un **point blanc** la parcourt à la vitesse réglée. En haut à droite : la vitesse en Hz, ou la durée de synchro. |
+| **VITESSE** | Vitesse en hertz (0,05 à 20 cycles par seconde). **Grisé et marqué SYNCHRO dès que la synchro n'est plus sur LIBRE** : il ne sert à rien dans ce cas. |
 
-La colonne de **LFO 1** a deux potards en plus : **INTENSITE** et **MONTEE** (voir plus bas).
+Le dessin est un **aperçu** : les formes « Hasard » y montrent des valeurs d'exemple, et le point ne suit pas une note en particulier (chaque note démarre son propre LFO).
+
+Le bloc **COMMUN** contient **MONTEE** et **INTENSITE** (voir plus bas).
 
 ### Les formes
 
@@ -206,10 +212,10 @@ La colonne de **LFO 1** a deux potards en plus : **INTENSITE** et **MONTEE** (vo
 
 Chaque note joue ses propres LFO : jouer un accord, c'est avoir autant de LFO que de notes.
 
-### INTENSITE et MONTEE (colonne LFO 1)
+### MONTEE et INTENSITE (bloc COMMUN)
 
 - **INTENSITE** : c'est un **branchement déjà fait**, indépendant du glissé. Il envoie **LFO 1 sur POSITION de l'oscillateur A**, de 0 à 100 %. Il est réglé à **20 %** dans le réglage initial (chaque preset a le sien), donc LFO 1 fait déjà bouger le timbre de A avant que tu aies glissé quoi que ce soit. Tu veux un LFO 1 « neutre » avant de le brancher ailleurs ? Mets INTENSITE à zéro.
-- **MONTEE** (0 à 6 secondes) : à chaque note, **les quatre LFO** démarrent à zéro et montent progressivement à pleine force sur cette durée. À zéro : pas de montée. Ce potard est dans la colonne LFO 1 mais agit sur LFO 1, 2, 3 et 4.
+- **MONTEE** (0 à 6 secondes) : à chaque note, **les quatre LFO** démarrent à zéro et montent progressivement à pleine force sur cette durée. À zéro : pas de montée. Ce potard agit sur LFO 1, 2, 3 et 4.
 
 Branchement semblable pour l'enveloppe : **QTE MOD** (onglet ENVELOPPES) envoie ENV MOD sur POSITION de A.
 
@@ -235,6 +241,14 @@ Les potards **VITESSE de LFO 1 et LFO 2** acceptent un glissé (§9). Exemple : 
 **Mouvement qui s'installe**
 1. Mets **MONTEE** à 2 secondes. Les LFO branchés démarrent à zéro puis prennent de la force.
 
+**Vibrato**
+1. Onglet LFO, colonne 2 : forme **Sinus**, synchro **LIBRE**, **VITESSE** vers 5 à 6 Hz.
+2. Onglet **ROUTES**, une ligne libre : SOURCE **LFO 2**, CIBLE **PITCH  HAUTEUR**, QUANTITE autour de **3 %** (tu peux taper la valeur). À 100 %, la hauteur bouge de ±12 demi-tons : on reste donc dans les petites valeurs.
+3. Pour un vibrato qui s'installe après l'attaque de la note, mets **MONTEE** à 0,5 ou 1 seconde (elle agit sur tous les LFO).
+
+**Trémolo**
+1. Même principe, avec la CIBLE **AMP  VOLUME** et une QUANTITE de 20 à 40 %.
+
 **Même mouvement à chaque note**
 1. Choisis une synchro (1/4, 1/8…) au lieu de LIBRE : la phase de départ ne change plus d'une note à l'autre.
 
@@ -253,6 +267,15 @@ Trois enveloppes, chacune avec le dessin de sa courbe et quatre potards A D S R 
 - **VEL VOL** : combien la vélocité change le volume. **VEL FILTRE** : combien elle ouvre le filtre.
 - **NIV CLAVIER** : le niveau monte ou descend selon la note (±6 dB par octave).
 - **BEND** : portée de la molette de hauteur, en demi-tons (1 à 24).
+
+### ROUTES (tous les branchements)
+L'onglet affiche les **12 branchements possibles**, en deux colonnes de six lignes. Le nom de l'onglet donne le compte : « ROUTES 5/12 ». Chaque ligne a :
+- **SOURCE** : une des pastilles (menu).
+- **CIBLE** : un réglage du moteur (menu). On y trouve les 20 potards qui acceptent le glissé, et aussi **PITCH HAUTEUR**, **AMP VOLUME**, **ENV DECAY VOLUME**, **ENV DECAY FILTRE** et **PITCH QTE ENV PITCH**.
+- **QUANTITE** : de −100 % à +100 %. Glisse le curseur, ou **clique sur le nombre et tape la valeur** (ex. 3 pour 3 %).
+- **x** : supprime la ligne.
+
+Les branchements faits par glissé apparaissent ici, et inversement. Quand tu choisis une source et une cible sur une ligne vide, la quantité se met toute seule à 50 % pour que ça s'entende.
 
 ### SEQ (séquenceur)
 - **PLAY** : lance le séquenceur. **REC** : enregistre ce que tu joues.
@@ -285,10 +308,9 @@ Quatre onglets d'effets, chacun avec son **MIX** (0 = effet absent) :
 
 Pour ne pas te faire chercher ce qui n'est pas encore là :
 
-- **Pas de titre « LFO 1 / 2 / 3 / 4 » dans l'onglet LFO** : on les distingue par l'ordre gauche → droite.
 - **DESSIN** : la pastille existe, mais il n'y a pas encore d'écran pour dessiner la courbe. Elle joue pour l'instant son réglage de départ : un escalier descendant de 16 pas, à 1 Hz.
-- **Hauteur, volume, durée des enveloppes** : ces cibles existent dans le moteur (un preset peut les utiliser) mais aucun potard ne les accepte par glissé. Donc **pas de vibrato ni de trémolo par glissé** pour l'instant.
-- **Courbe de la modulation** : le moteur sait faire des courbes (douce, en escalier…) mais le menu clic droit n'offre que la quantité.
+- **Hauteur et volume** : pas de glissé possible dessus, on les branche par l'onglet **ROUTES**.
+- **Courbe de la modulation** : le moteur sait faire des courbes (douce, en escalier…) mais ni le clic droit ni l'onglet ROUTES ne les proposent.
 - **MES FICHIERS** (tes propres .wav comme tables d'onde) : deux emplacements existent, le chargement n'est pas encore branché dans cette interface.
 - **VITESSE de LFO 3 et 4** : non modulable.
-- **12 branchements au maximum**, sans message quand c'est plein.
+- **12 branchements au maximum** pour tout le synthé.

@@ -22,6 +22,8 @@ int main()
     const Shot shots[] = { { "osc.png", find ("Reese Marches"), 0 },
                            { "lfo.png", find ("Choeur Lent"), 1 },
                            { "jeu.png", find ("Verre Froid"), 2 },
+                           { "routes.png", find ("Acide Plis"), 4 },
+                           { "lfo_sync.png", find ("Stab Acide"), 1 },
                            { "seq_note.png", find ("Rave Saw"), 3 },
                            { "seq_mod.png", find ("Acide Plis"), 33 },
                            { "seq_velo.png", find ("Stab Acide"), 13 } };
@@ -34,6 +36,11 @@ int main()
     for (const auto& s : shots)
     {
         proc.loadFactoryPreset (s.preset);
+        if (std::string (s.file) == "lfo_sync.png")      // demonstration : LFO 2 et 3 synchronises, LFO 4 en hasard
+        {
+            auto set = [&] (const char* id, float v) { auto* q = proc.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+            set ("lfo2Sync", 5.0f); set ("lfo3Sync", 7.0f); set ("lfo4Shape", 5.0f); set ("lfo4Sync", 6.0f);
+        }
         const int tab = s.menu % 10;
         ed->snapshotSetup (tab == 3, s.menu / 10 == 3 ? 5 : s.menu == 13 ? 1 : 0);
         ed->showTabForSnapshot (tab, tab % 4);
