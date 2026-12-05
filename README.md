@@ -1,8 +1,8 @@
-# MS0 — ANKS Labs
+# MS2 — ANKS Labs
 
-[![Télécharger la dernière version](https://img.shields.io/badge/T%C3%A9l%C3%A9charger-derni%C3%A8re%20version-2ea44f?style=for-the-badge)](https://github.com/olivershadd-star/MS0/releases/latest)
+[![Télécharger la dernière version](https://img.shields.io/badge/T%C3%A9l%C3%A9charger-derni%C3%A8re%20version-2ea44f?style=for-the-badge)](https://github.com/olivershadd-star/MS2/releases/latest)
 
-**Lien direct : https://github.com/olivershadd-star/MS0/releases/latest**
+**Lien direct : https://github.com/olivershadd-star/MS2/releases/latest**
 (c'est toujours la dernière version ; sur la page, descends jusqu'à « Assets »)
 
 **Mode d'emploi : [MODE_D_EMPLOI.md](MODE_D_EMPLOI.md)** (toute l'interface, les LFO et la modulation expliqués)
@@ -13,15 +13,15 @@ Dans « Assets » tu trouves deux fichiers :
 
 | Fichier | À quoi ça sert |
 |---|---|
-| `MS0-Standalone-vX.exe` | **L'application autonome** : tu la télécharges et tu la lances, rien à installer. Idéal pour tester sans Ableton. |
-| `MS0-vX-Windows.zip` | Le **plugin VST3** pour Ableton (+ l'application autonome + un LISEZ-MOI). |
+| `MS2-Standalone-vX.exe` | **L'application autonome** : tu la télécharges et tu la lances, rien à installer. Idéal pour tester sans Ableton. |
+| `MS2-vX-Windows.zip` | Le **plugin VST3** pour Ableton (+ l'application autonome + un LISEZ-MOI). |
 
-**Application autonome** : télécharge `MS0-Standalone-vX.exe`, double-clique dessus. Au premier lancement : menu *Options > Audio/MIDI*, choisis ta sortie audio. Onglet **SEQ** → bouton **PLAY**.
+**Application autonome** : télécharge `MS2-Standalone-vX.exe`, double-clique dessus. Au premier lancement : menu *Options > Audio/MIDI*, choisis ta sortie audio. Onglet **SEQ** → bouton **PLAY**.
 
 **Plugin dans Ableton** :
-1. Télécharge `MS0-vX-Windows.zip`, clic droit → *Extraire tout*.
-2. Copie le dossier `MS0.vst3` dans `C:\Program Files\Common Files\VST3`.
-3. Dans Ableton : *Préférences > Plug-ins > Rescan*. MS0 est dans *Plug-ins > VST3 > ANKS Labs*.
+1. Télécharge `MS2-vX-Windows.zip`, clic droit → *Extraire tout*.
+2. Copie le dossier `MS2.vst3` dans `C:\Program Files\Common Files\VST3`.
+3. Dans Ableton : *Préférences > Plug-ins > Rescan*. MS2 est dans *Plug-ins > VST3 > ANKS Labs*.
 
 ## Ce que c'est
 
@@ -33,7 +33,11 @@ Synthé à table d'onde, clone de la structure de Massive X : une page, modulati
 - **Clavier** à l'écran (bouton CLAVIER, affiché d'office en application autonome) ; REC enregistre ce que tu joues dans le séquenceur.
 - **Taille** : boutons P / M / G dans l'en-tête (la taille est mémorisée).
 
-## Dernière version : 0.5.0
+## Dernière version : 0.5.1
+
+**Le projet s'appelle maintenant MS2** (ancien MS0) : mêmes réglages et même son que la 0.5.0, seul le nom change (plugin « MS2 » dans Ableton, application `MS2-Standalone`). Dans Ableton, MS2 apparaît comme un nouveau plugin : l'ancien « MS0 » peut être désinstallé.
+
+### Version 0.5.0
 
 **Trois oscillateurs, et un potard pour balayer les tables** (la fenêtre est plus large : 1560 × 780 en grande taille ; boutons P / M / G pour la réduire).
 

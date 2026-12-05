@@ -1,12 +1,12 @@
-# MS0 — Mode d'emploi
+# MS2 — Mode d'emploi
 
-*MS0 par ANKS Labs, version 0.5.x. Tout tient sur une seule page. Ce document suit l'écran de haut en bas, puis détaille la modulation et les LFO.*
+*MS2 par ANKS Labs, version 0.5.x. Tout tient sur une seule page. Ce document suit l'écran de haut en bas, puis détaille la modulation et les LFO.*
 
 ---
 
 ## 1. En deux minutes
 
-1. Ouvre MS0 (application autonome ou plugin dans Ableton).
+1. Ouvre MS2 (application autonome ou plugin dans Ableton).
 2. Clique sur le nom du preset en haut (ou sur `<` `>`) pour choisir un son. Les presets sont rangés par catégorie.
 3. Joue : clavier MIDI, ou bouton **CLAVIER** en haut pour afficher les touches à l'écran (souris, ou touches d'ordinateur `A Z E R T…` / `Q S D F G…`).
 4. Tourne un potard : tout est en direct. Le son change tout de suite.
@@ -18,7 +18,7 @@
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
-│ MS0  [<] [ nom du preset ] [>]  CLAVIER   VOLUME ———   P M G   QUALITÉ     │  EN-TÊTE
+│ MS2  [<] [ nom du preset ] [>]  CLAVIER   VOLUME ———   P M G   QUALITÉ     │  EN-TÊTE
 ├─────────────┬─────────────┬─────────────┬──────────────────────────────────┤
 │ OSC A       │ OSC B       │ OSC C       │ MIXEUR / FM / BRUIT              │  RANGÉE 1
 ├─────────────┴─────────────┴──────┬──────┴───────────────┬──────────────────┤
@@ -81,11 +81,11 @@ Ensuite, le nom de ton fichier apparaît sur le bouton de table et dans le menu 
 
 **Quels fichiers**
 - Formats : .wav, .aif, .aiff, .flac. Les fichiers stéréo sont mélangés en mono.
-- Le cas courant : un fichier fait de **formes d'onde de 2048 échantillons mises bout à bout** (le format des tables de Serum). POSITION parcourt alors ces formes. MS0 cherche d'abord 2048 échantillons par forme, puis 1024, 4096, 512, 8192 et 256. Au-delà de 64 formes, MS0 en garde 64 réparties sur la longueur.
+- Le cas courant : un fichier fait de **formes d'onde de 2048 échantillons mises bout à bout** (le format des tables de Serum). POSITION parcourt alors ces formes. MS2 cherche d'abord 2048 échantillons par forme, puis 1024, 4096, 512, 8192 et 256. Au-delà de 64 formes, MS2 en garde 64 réparties sur la longueur.
 - Un fichier court (jusqu'à 16 384 échantillons) qui ne tombe pas sur ces longueurs est lu comme **une seule forme d'onde** (un seul cycle).
 - Un fichier plus long qui n'est pas un multiple de ces tailles est refusé, avec un message qui l'explique. Maximum : 4 millions d'échantillons.
 
-Le **chemin du fichier est mémorisé** avec le preset ou le projet Ableton : si tu déplaces ou supprimes le fichier, MS0 garde ce qui est déjà chargé mais ne pourra plus le recharger à l'ouverture suivante.
+Le **chemin du fichier est mémorisé** avec le preset ou le projet Ableton : si tu déplaces ou supprimes le fichier, MS2 garde ce qui est déjà chargé mais ne pourra plus le recharger à l'ouverture suivante.
 
 ---
 
@@ -139,7 +139,7 @@ La petite courbe affiche la forme du filtre 1.
 
 ## 9. Modulation : faire bouger les potards tout seuls
 
-C'est le cœur de MS0. Le principe : une **source** (un LFO, une enveloppe, une macro…) pousse un potard de haut en bas, tout le temps.
+C'est le cœur de MS2. Le principe : une **source** (un LFO, une enveloppe, une macro…) pousse un potard de haut en bas, tout le temps.
 
 ### Comment faire
 
@@ -206,7 +206,7 @@ Un LFO à 50 % fait donc bouger la coupure de ±2,5 octaves autour du réglage d
 
 Un LFO (oscillateur basse fréquence) est un mouvement qui se répète : monter, descendre, monter, descendre. Seul, il ne fait aucun bruit. Il faut le **brancher** sur un potard (§9) pour qu'il serve.
 
-MS0 en a **quatre**. Ils se règlent dans l'onglet **LFO** de la zone MODULATEURS.
+MS2 en a **quatre**. Ils se règlent dans l'onglet **LFO** de la zone MODULATEURS.
 
 ### Où est quoi
 

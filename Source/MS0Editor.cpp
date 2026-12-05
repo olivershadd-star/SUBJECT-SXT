@@ -698,7 +698,7 @@ struct MS0Editor::Content : public juce::Component
             refreshTexts();
         }
         else
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "MS0 : fichier non charge",
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "MS2 : fichier non charge",
                                                     error.isNotEmpty() ? error : juce::String ("Import impossible."));
     }
 
@@ -1194,7 +1194,7 @@ struct MS0Editor::Content : public juce::Component
         g.fillAll (Pal::bg);
         g.setColour (Pal::text);
         g.setFont (Pal::mono (30.0f, true));
-        g.drawText ("MS0", 16, 6, 120, 38, juce::Justification::centredLeft);
+        g.drawText ("MS2", 16, 6, 120, 38, juce::Justification::centredLeft);
         g.setFont (Pal::mono (10.0f));
         g.setColour (Pal::dim);
         g.drawText ("ANKS Labs", 16, 34, 120, 12, juce::Justification::centredLeft);
@@ -1353,7 +1353,7 @@ MS0Editor::MS0Editor (MonSyntheProcessor& p) : juce::AudioProcessorEditor (p), p
     content->setLookAndFeel (&laf);
     addAndMakeVisible (*content);
     content->refreshTexts();
-    const juce::File sizeFile = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("ANKS Labs/MS0size.txt");
+    const juce::File sizeFile = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("ANKS Labs/MS2size.txt");
     float s0 = 0.65f;
     if (sizeFile.existsAsFile())
         s0 = juce::jlimit (0.4f, 1.6f, sizeFile.loadFileAsString().getFloatValue());

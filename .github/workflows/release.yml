@@ -22,37 +22,37 @@ jobs:
         shell: bash
         run: |
           V="${{ github.event.inputs.version }}"
-          D="MS0-v$V-Windows"
+          D="MS2-v$V-Windows"
           mkdir -p "$D"
-          cp -r build/MS0_artefacts/Release/VST3/MS0.vst3 "$D/"
-          cp build/MS0_artefacts/Release/Standalone/MS0.exe "$D/MS0-Standalone.exe" || true
+          cp -r build/MS2_artefacts/Release/VST3/MS2.vst3 "$D/"
+          cp build/MS2_artefacts/Release/Standalone/MS2.exe "$D/MS2-Standalone.exe" || true
           cat > "$D/LISEZ-MOI.txt" <<'TXT'
-          MS0 - synthe a table d'onde - ANKS Labs (gratuit)
+          MS2 - synthe a table d'onde - ANKS Labs (gratuit)
 
           INSTALLATION (VST3, Windows 64 bits)
-          1. Copie le dossier "MS0.vst3" dans :
+          1. Copie le dossier "MS2.vst3" dans :
              C:\Program Files\Common Files\VST3
           2. Dans Ableton : Preferences > Plug-ins > Rescan.
-          3. MS0 apparait dans Plug-ins > VST3 > ANKS Labs.
+          3. MS2 apparait dans Plug-ins > VST3 > ANKS Labs.
 
           SANS HOTE (application autonome)
-          1. Lance MS0-Standalone.exe. Au premier lancement, ouvre le menu Options > Audio/MIDI
+          1. Lance MS2-Standalone.exe. Au premier lancement, ouvre le menu Options > Audio/MIDI
              et choisis ta sortie audio (et ton clavier MIDI s'il y en a un).
           2. Le clavier est affiche en bas (touches de l'ordinateur : A Z E R T... / Q S D F G...).
           3. Onglet SEQ (panneau du bas a gauche) : bouton PLAY pour lancer le sequenceur.
           TXT
           cp MODE_D_EMPLOI.md "$D/MODE-D-EMPLOI.md"
           7z a "$D.zip" "$D" > /dev/null
-          cp "$D/MS0-Standalone.exe" "MS0-Standalone-v$V.exe"
+          cp "$D/MS2-Standalone.exe" "MS2-Standalone-v$V.exe"
       - name: Publier
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ github.event.inputs.version }}"
-          gh release create "v$V" "MS0-v$V-Windows.zip" "MS0-Standalone-v$V.exe" --title "MS0 v$V" --latest \
+          gh release create "v$V" "MS2-v$V-Windows.zip" "MS2-Standalone-v$V.exe" --title "MS2 v$V" --latest \
             --notes "## Quoi telecharger
-          - **MS0-Standalone-v$V.exe** : l'application autonome. Tu la telecharges, tu la lances, rien a installer.
-          - **MS0-v$V-Windows.zip** : le plugin VST3 pour Ableton (copie le dossier MS0.vst3 dans C:\\Program Files\\Common Files\\VST3, puis Rescan dans Ableton). Un LISEZ-MOI est dedans.
+          - **MS2-Standalone-v$V.exe** : l'application autonome. Tu la telecharges, tu la lances, rien a installer.
+          - **MS2-v$V-Windows.zip** : le plugin VST3 pour Ableton (copie le dossier MS2.vst3 dans C:\\Program Files\\Common Files\\VST3, puis Rescan dans Ableton). Un LISEZ-MOI est dedans.
 
           Build ${{ github.run_number }}."

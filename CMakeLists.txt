@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MS0 VERSION 0.5.0)
+project(MS2 VERSION 0.5.1)
 
 # Numéro de build (fourni par GitHub Actions) affiché dans le plugin
 set(MS1_BUILD 0 CACHE STRING "Numéro de build")
@@ -12,16 +12,16 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW ON)
 FetchContent_MakeAvailable(JUCE)
 
-juce_add_plugin(MS0
+juce_add_plugin(MS2
     COMPANY_NAME "ANKS Labs"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     PLUGIN_MANUFACTURER_CODE Anks
-    PLUGIN_CODE Ms00
+    PLUGIN_CODE Ms02
     FORMATS VST3 Standalone
-    PRODUCT_NAME "MS0")
+    PRODUCT_NAME "MS2")
 
-target_sources(MS0 PRIVATE
+target_sources(MS2 PRIVATE
     Source/PluginProcessor.h
     Source/PluginProcessor.cpp
     Source/PluginEditor.h
@@ -34,12 +34,12 @@ target_sources(MS0 PRIVATE
     Source/TableLab.cpp
     Source/MS0Editor.cpp)
 
-target_compile_definitions(MS0 PUBLIC
+target_compile_definitions(MS2 PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
-target_link_libraries(MS0
+target_link_libraries(MS2
     PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp
