@@ -1,67 +1,104 @@
-# MS2 — ANKS Labs
+# MS2
 
-[![Télécharger la dernière version](https://img.shields.io/badge/T%C3%A9l%C3%A9charger-derni%C3%A8re%20version-2ea44f?style=for-the-badge)](https://github.com/olivershadd-star/MS2/releases/latest)
+**Synthétiseur à tables d'onde, gratuit, à trois oscillateurs.** Plugin **VST3** pour Ableton Live et **application autonome**, pour Windows 64 bits. Par **ANKS Labs**.
 
-**Lien direct : https://github.com/olivershadd-star/MS2/releases/latest**
-(c'est toujours la dernière version ; sur la page, descends jusqu'à « Assets »)
+[![Télécharger la dernière version](https://img.shields.io/badge/T%C3%A9l%C3%A9charger-derni%C3%A8re%20version-2ea44f?style=for-the-badge)](../../releases/latest)
 
-**Mode d'emploi : [MODE_D_EMPLOI.md](MODE_D_EMPLOI.md)** (toute l'interface, les LFO et la modulation expliqués)
+[Mode d'emploi](MODE_D_EMPLOI.md) · [Installer](#installer-en-3-étapes) · [Premiers pas](#premiers-pas-en-2-minutes) · [Ce qu'il y a dedans](#ce-quil-y-a-dedans) · [Historique](#historique-des-versions)
 
-## Installer en 3 étapes
-
-Dans « Assets » tu trouves deux fichiers :
-
-| Fichier | À quoi ça sert |
-|---|---|
-| `MS2-Standalone-vX.exe` | **L'application autonome** : tu la télécharges et tu la lances, rien à installer. Idéal pour tester sans Ableton. |
-| `MS2-vX-Windows.zip` | Le **plugin VST3** pour Ableton (+ l'application autonome + un LISEZ-MOI). |
-
-**Application autonome** : télécharge `MS2-Standalone-vX.exe`, double-clique dessus. Au premier lancement : menu *Options > Audio/MIDI*, choisis ta sortie audio. Onglet **SEQ** → bouton **PLAY**.
-
-**Plugin dans Ableton** :
-1. Télécharge `MS2-vX-Windows.zip`, clic droit → *Extraire tout*.
-2. Copie le dossier `MS2.vst3` dans `C:\Program Files\Common Files\VST3`.
-3. Dans Ableton : *Préférences > Plug-ins > Rescan*. MS2 est dans *Plug-ins > VST3 > ANKS Labs*.
+![MS2 : la page principale, avec les trois oscillateurs](docs/interface.png)
 
 ## Ce que c'est
 
-Synthé à table d'onde, clone de la structure de Massive X : une page, modulation par glisser-déposer. VST3 et application autonome (Windows 64 bits).
+MS2 est un synthétiseur à tables d'onde pensé pour l'électro, la techno et l'industriel : basses, textures, nappes, sons robotiques ou malsains.
 
-- **Oscillateurs** : 3 oscillateurs (A, B, C), chacun avec **3 tables** que le potard **MORPH** balaie ; 41 tables de 32 formes (11 familles) + AKWF + 2 emplacements personnels.
-- **Modulation** : glisse une source (LFO, enveloppe, macro, SEQ…) sur un potard ; clic droit pour régler ou retirer.
-- **Séquenceur** (onglet SEQ) : 16 pas × 4 mesures, 8 motifs ; par pas : note, vélocité, durée, probabilité, glissé, voie MOD (source de modulation « SEQ »).
-- **Clavier** à l'écran (bouton CLAVIER, affiché d'office en application autonome) ; REC enregistre ce que tu joues dans le séquenceur.
-- **Taille** : boutons P / M / G dans l'en-tête (la taille est mémorisée).
+- **Trois oscillateurs (A, B, C)**, chacun avec **trois tables** et un potard **MORPH** qui passe de l'une à l'autre : le son se transforme sans jamais toucher au menu.
+- **Tout tient sur une seule page** : oscillateurs, mixeur, filtres, unison, distorsion et effets en haut ; la zone de modulation en bas.
+- **On module en glissant** : tu prends une source (un LFO, une enveloppe, une macro…) et tu la déposes sur un potard. Le potard se met à bouger tout seul.
+- **51 presets d'usine**, un séquenceur intégré et un clavier à l'écran.
+- **Gratuit**, sans banque de sons à acheter. Dans Ableton, il apparaît sous *Plug-ins > VST3 > ANKS Labs*.
 
-## Dernière version : 0.5.1
+> **MS1 ou MS2 ?** MS2 est la suite de [MS1](https://github.com/olivershadd-star/MS1). Même moteur et même organisation de l'écran, mais avec un oscillateur de plus, le potard MORPH et une fenêtre plus large. Les 51 presets d'usine sonnent exactement pareil dans les deux.
 
-**Le projet s'appelle maintenant MS2** (ancien MS0) : mêmes réglages et même son que la 0.5.0, seul le nom change (plugin « MS2 » dans Ableton, application `MS2-Standalone`). Dans Ableton, MS2 apparaît comme un nouveau plugin : l'ancien « MS0 » peut être désinstallé.
+## Installer en 3 étapes
 
-### Version 0.5.0
+Clique sur le bouton vert **Télécharger** en haut de cette page. Dans la liste « Assets » de la dernière version, tu trouves deux fichiers :
 
-**Trois oscillateurs, et un potard pour balayer les tables** (la fenêtre est plus large : 1560 × 780 en grande taille ; boutons P / M / G pour la réduire).
+| Fichier | À quoi ça sert |
+|---|---|
+| `MS2-Standalone-vX.exe` | **L'application autonome.** Tu la télécharges, tu la lances, rien à installer. Idéal pour essayer sans Ableton. |
+| `MS2-vX-Windows.zip` | Le **plugin VST3** pour Ableton, avec l'application autonome, un LISEZ-MOI et le mode d'emploi. |
 
-- **Oscillateur C** : un troisième oscillateur complet (table, POSITION, WARP, OCTAVE, ACCORD, NIVEAU). Il est à zéro au départ.
-- **MORPH** : chaque oscillateur (A, B, C) a maintenant **trois tables** (boutons 1, 2, 3). Le potard MORPH passe de l'une à l'autre : 0 % = table 1, 50 % = table 2, 100 % = table 3, avec un fondu entre elles. Plus besoin du menu déroulant pour changer de table en jouant, et MORPH reçoit les sources de modulation (LFO, enveloppe, macro…) comme les autres potards.
-- **6 nouvelles cibles de modulation** : MORPH A / B / C, POSITION C, NIVEAU C, WARP C (glisser-déposer ou onglet ROUTES).
-- **Les sons existants ne changent pas** : les 51 presets d'usine sortent exactement les mêmes échantillons qu'avant (vérifié à l'identique, échantillon par échantillon).
-- Mode d'emploi mis à jour : `MODE_D_EMPLOI.md`.
+**Application autonome**
+1. Double-clique sur `MS2-Standalone-vX.exe`.
+2. Au premier lancement : menu *Options > Audio/MIDI*, choisis ta sortie audio.
+3. Ouvre l'onglet **SEQ** puis clique sur **PLAY** : le séquenceur joue, tu entends le preset. Le clavier à l'écran est déjà affiché.
 
-### Version 0.4.1
+**Plugin dans Ableton**
+1. Télécharge `MS2-vX-Windows.zip`, clic droit, *Extraire tout*.
+2. Copie le dossier `MS2.vst3` dans `C:\Program Files\Common Files\VST3`.
+3. Dans Ableton : *Préférences > Plug-ins > Rescan*. MS2 est dans *Plug-ins > VST3 > ANKS Labs*.
 
-- **Onglet LFO** : quatre colonnes titrées, la forme de chaque LFO dessinée avec un point qui court à la bonne vitesse, VITESSE grisé quand la synchro est active.
-- **Onglet ROUTES** : les 12 branchements de modulation en une liste (source, cible, quantité, suppression), avec accès à la hauteur et au volume (vibrato, trémolo).
-- **Onglet DESSIN** : dessine toi-même la courbe d'un LFO à la souris.
-- **MES FICHIERS** : charge tes propres .wav / .flac comme tables d'onde (menu des tables, ou glisser-déposer sur un oscillateur).
+Si tu avais installé « MS0 » (l'ancien nom de ce projet), tu peux le désinstaller : MS2 apparaît comme un nouveau plugin.
 
-### Version 0.3.0 : consommation CPU
+## Premiers pas en 2 minutes
 
-Le son ne change pas ; le moteur calcule moins pour le même résultat (environ 40 % de CPU en moins en moyenne, jusqu'à la moitié dans les cas lourds ; démarrage 4 fois plus rapide).
+1. **Choisis un preset** : clique sur son nom en haut (menu rangé par catégories) ou utilise les flèches `<` `>`.
+2. **Joue une note longue** (clavier MIDI, bouton CLAVIER pour le clavier à l'écran, ou séquenceur).
+3. **Essaie MORPH** : sur un oscillateur, choisis une table différente avec chacun des boutons **1**, **2** et **3**, puis tourne **MORPH** de 0 à 100 % en jouant. À 0 % tu entends la table 1, à 50 % la table 2, à 100 % la table 3, avec un fondu entre elles.
+4. **Fais bouger un potard tout seul** : dans la zone MODULATEURS, glisse la pastille **LFO 1** sur **MORPH** (ou sur **COUPURE**). Le potard reçoit un arc blanc : il est modulé. Clic droit dessus pour régler la quantité ou retirer le branchement.
+5. **Pour aller plus loin**, lis le [mode d'emploi](MODE_D_EMPLOI.md) : il suit l'écran de haut en bas et explique les LFO et la modulation pas à pas.
 
-- Lecture des tables d'ondes réécrite et résolue une seule fois par échantillon pour toutes les voix d'unisson.
-- Tables aiguës plus petites (mémoire ÷ 2,5), calcul des tables réparti sur les cœurs.
-- Étages de drive/distorsion inactifs : plus aucun calcul.
-- Coefficients du filtre recalculés un échantillon sur deux ; recherche des paramètres par nom supprimée de la boucle audio.
-- Voix tenues devenues silencieuses libérées ; limiteur de sortie sauté dans le silence numérique.
+## Ce qu'il y a dedans
 
-*Dépôt privé. Le code est dans le dossier `Source`.*
+| Zone | Contenu |
+|---|---|
+| **Oscillateurs** | **Trois oscillateurs (A, B, C)**, chacun avec 3 tables et un potard **MORPH** qui les balaie. Chaque table est une suite de 32 formes d'onde qui se fondent l'une dans l'autre. 41 tables en 11 familles (BASIQUE, SPECTRE, ORGUE, VOCAL, PEIGNE, FM, PLIS, SYNC, DIGITAL, RESO, INDUS), 16 tables dérivées d'AKWF, et 2 emplacements pour **tes propres fichiers**. 9 déformations (WARP) par oscillateur. L'oscillateur C est à zéro au départ : tu le montes quand tu en as besoin. |
+| **Mixeur** | FM (B module A), ring, AM, bruit (5 sortes), sub, chute de hauteur au début de la note. |
+| **Filtres** | Filtre 1 : 12 types (passe-bas, passe-haut, passe-bande, notch, peigne, échelle, diode, versions « sales », cascade). Filtre 2 : passe-bas, passe-haut, passe-bande, notch ou **formants** (voyelles), en série ou en parallèle. |
+| **Unison / voix** | Jusqu'à 7 voix empilées, 8 façons de les répartir (linéaire, octaves, quintes, accords…), mono et glissé. |
+| **Insert / timbre** | 5 distorsions (soft, hard, fold, crush, asym) et un timbre qui évolue pendant la note. |
+| **Modulation** | 18 sources : 4 LFO, une courbe **dessinée à la souris**, 3 enveloppes, 4 macros, vélocité, note, molette, aftertouch, hasard, séquenceur. 12 branchements au total, 26 potards qui acceptent le glissé, dont **MORPH A / B / C**, visibles en liste dans l'onglet **ROUTES**. |
+| **Séquenceur** | 8 motifs de 1 à 4 mesures. Par pas : note, vélocité, durée, probabilité, glissé, et une voie de modulation. Enregistrement de ce que tu joues. |
+| **Effets et sortie** | Chorus, delay (synchro au tempo, ping-pong), reverb, phaser. Compresseur, largeur stéréo, égaliseur de sortie, limiteur. |
+| **Presets** | 51 presets d'usine : un « Init » vierge et 50 sons en 11 catégories (basses, leads, pads, techno, indus, plucks, arpèges, textures, drones, vocal, FX). |
+| **Confort** | Trois tailles de fenêtre (P, M, G ; 1560 × 780 en grande) et trois niveaux de qualité (ECO, NORMAL, HAUTE) pour ménager le processeur. |
+
+### La modulation en images
+
+**Les quatre LFO** : chacun a sa forme, sa vitesse (libre ou calée sur le tempo) et un petit écran qui montre la courbe avec un point qui la parcourt à la bonne vitesse.
+
+![Onglet LFO](docs/lfo.png)
+
+**Les 12 branchements d'un coup** : source, cible, quantité. L'onglet ROUTES affiche le compte (« ROUTES 5/12 »).
+
+![Onglet ROUTES](docs/routes.png)
+
+### Le séquenceur et le clavier
+
+![Séquenceur et clavier](docs/sequenceur.png)
+
+### Charger tes propres tables
+
+Dans le menu des tables, **MES FICHIERS** te laisse charger un fichier audio (.wav, .aif ou .flac) comme table d'onde, ou le glisser directement sur un oscillateur depuis ton explorateur. Le cas courant : des formes d'onde de 2048 échantillons mises bout à bout (le format des tables de Serum). Les détails sont dans le [mode d'emploi](MODE_D_EMPLOI.md).
+
+## À savoir
+
+- Pour l'instant : **Windows 64 bits** uniquement (VST3 et application autonome). Pas de version Mac ni de format AU.
+- MS2 est un plugin à part : il s'installe à côté de MS1 sans le remplacer, chacun avec son nom dans Ableton.
+
+## Historique des versions
+
+| Version | Ce qui change |
+|---|---|
+| **0.5.1** | Le projet s'appelle désormais **MS2** (ancien nom : MS0). Même son et mêmes réglages que la 0.5.0. |
+| **0.5.0** | **Oscillateur C** et potard **MORPH** (3 tables par oscillateur). Fenêtre plus large. 6 nouvelles cibles de modulation : MORPH A / B / C, POSITION C, NIVEAU C, WARP C. Les 51 presets d'usine sortent exactement les mêmes échantillons qu'avant (vérifié échantillon par échantillon). |
+| **0.4.1** | Onglet **DESSIN** (dessine toi-même la courbe d'un LFO) et **MES FICHIERS** (tes propres tables d'onde). |
+| **0.4.0** | Modulation plus claire : onglet **LFO** retravaillé, onglet **ROUTES** (les 12 branchements en liste), mode d'emploi complet. |
+| **0.3.0** | Environ 40 % de processeur en moins pour le même son (jusqu'à la moitié dans les cas lourds), démarrage 4 fois plus rapide. |
+
+## Crédits
+
+- Réalisé par **ANKS Labs**, distribué librement et gratuitement.
+- Construit avec [JUCE](https://juce.com).
+- Les 16 tables « AKWF » sont dérivées des *Adventure Kid Waveforms* (licence CC0).
