@@ -1,6 +1,6 @@
 # MS2 — Mode d'emploi
 
-*MS2 par ANKS Labs, version 0.5.x. Tout tient sur une seule page. Ce document suit l'écran de haut en bas, puis détaille la modulation et les LFO.*
+*MS2 par ANKS Labs, version 0.6.x. Tout tient sur une seule page. Ce document suit l'écran de haut en bas, puis détaille la modulation et les LFO.*
 
 ---
 
@@ -86,6 +86,45 @@ Ensuite, le nom de ton fichier apparaît sur le bouton de table et dans le menu 
 - Un fichier plus long qui n'est pas un multiple de ces tailles est refusé, avec un message qui l'explique. Maximum : 4 millions d'échantillons.
 
 Le **chemin du fichier est mémorisé** avec le preset ou le projet Ableton : si tu déplaces ou supprimes le fichier, MS2 garde ce qui est déjà chargé mais ne pourra plus le recharger à l'ouverture suivante.
+
+### La vue MOD : un LFO et une courbe pour chaque oscillateur
+
+Dans le titre de chaque oscillateur, deux boutons : **SON** (la vue normale : tables, WARP, potards) et **MOD**. En vue **MOD**, le bloc affiche la modulation **propre à cet oscillateur**. Elle ne prend aucun des 12 branchements de la matrice. Quand un module est branché, le bouton devient **MOD \***, et les potards qu'il fait bouger reçoivent l'arc blanc habituel.
+
+Chaque oscillateur a deux modules, et chaque module a **deux cibles**, chacune avec sa propre quantité :
+
+| Cible | Ce qui bouge | À 100 % |
+|---|---|---|
+| **POSITION** | la position dans la table | toute la course |
+| **MORPH** | le passage table 1 → 2 → 3 | toute la course |
+| **WARP** | la quantité de déformation | toute la course |
+| **NIVEAU** | le volume de l'oscillateur | de 0 à plein |
+| **HAUTEUR** | la hauteur de cet oscillateur seulement | ±12 demi-tons (1 % ≈ 1/8 de demi-ton : pour un vibrato, reste sous 5 %) |
+
+Les quantités vont de −100 % à +100 %. En négatif, la modulation part dans l'autre sens. Glisse la barre **QTE** de gauche à droite ; double-clic = remet à zéro. Quand tu choisis une cible, la quantité passe d'office à 50 % pour que tu l'entendes tout de suite.
+
+**Le LFO** (rangée du haut)
+- **FORME** : les 7 formes des LFO de l'onglet LFO (sinus, triangle, scie, carré, scie descendante, hasard par pas, hasard lissé).
+- **SYNC** : LIBRE (la barre **VITESSE** règle les Hz) ou calé sur le tempo (4 mesures à 1/32).
+- Il bouge des deux côtés (−1 à +1) : avec 50 % sur MORPH réglé à 50 %, MORPH oscille entre 25 % et 75 %.
+
+**La COURBE** (rangée du bas) : une automation que tu dessines, rejouée à chaque note.
+- **Clic dans le cadre** : ajoute un point (16 au maximum).
+- **Glisser un point** : le déplace. Le premier point reste au début, le dernier à la fin.
+- **Double-clic sur un point** : l'enlève.
+- **La petite poignée ronde au milieu de chaque segment** : tire-la vers le haut ou le bas pour **courber** le segment (attaque rapide, chute douce…). Double-clic dessus : le segment redevient droit.
+- **Maj enfoncé** en glissant : les points s'aimantent sur la grille (16 cases en largeur).
+- **Clic droit** : des formes toutes prêtes (rampes, triangle, chute, marches, pompe en 4 coups, hasard…).
+- **DUREE** : la durée d'un passage, calée sur le tempo (de 4 mesures à 1/32), ou **LIBRE** : la barre DUREE règle alors les secondes.
+- **MODE** : **BOUCLE** (recommence sans fin), **UNE FOIS** (joue une fois au début de la note puis reste sur le dernier point : une enveloppe à ta forme), **ALLER-RETOUR** (avance puis revient).
+- La courbe va de 0 (en bas) à 1 (en haut) : elle **ajoute** à la valeur du potard, elle ne la remplace pas. Avec une quantité négative, elle retranche.
+- Le point blanc qui parcourt la courbe montre la vitesse. Chaque note, elle, repart du début de la courbe.
+
+Les courbes sont enregistrées avec le preset et avec ton projet Ableton. Les points eux-mêmes ne s'automatisent pas dans Ableton, mais tout le reste oui : vitesse, durée, cibles et quantités.
+
+**Aller plus loin** : les six modules existent aussi en pastilles (**LFO A, B, C** et **COURBE A, B, C**) dans la zone MODULATEURS. Tu peux donc envoyer la courbe de A sur la coupure du filtre, par exemple, comme n'importe quelle source.
+
+Pour entendre tout ça, ouvre les presets de la catégorie **MOUVANT**.
 
 ---
 
@@ -183,6 +222,8 @@ Les autres réglages (hauteur, volume, effets…) ne reçoivent pas de glissé. 
 | **MOLETTE** | Molette de modulation du clavier MIDI | de 0 à 1 |
 | **AFTERTOUCH** | Pression sur la touche, si ton clavier la gère | de 0 à 1 |
 | **SEQ** | La voie **MOD** du séquenceur | de 0 à 1 |
+| **LFO A, B, C** | Le LFO de la vue MOD de chaque oscillateur (§4) | des deux côtés (−1 à +1) |
+| **COURBE A, B, C** | La courbe de la vue MOD de chaque oscillateur (§4) | de 0 à 1, selon ta courbe |
 
 ### Ce que fait « 100 % » selon la cible
 
@@ -351,4 +392,4 @@ Pour ne pas te faire chercher ce qui n'est pas encore là :
 - **Hauteur et volume** : pas de glissé possible dessus, on les branche par l'onglet **ROUTES**.
 - **Courbe de la modulation** : le moteur sait faire des courbes (douce, en escalier…) mais ni le clic droit ni l'onglet ROUTES ne les proposent.
 - **VITESSE de LFO 3 et 4** : non modulable.
-- **12 branchements au maximum** pour tout le synthé.
+- **12 branchements au maximum** pour tout le synthé. Les LFO et COURBES de la vue MOD des oscillateurs ne les utilisent pas : ils ont leurs propres cibles.

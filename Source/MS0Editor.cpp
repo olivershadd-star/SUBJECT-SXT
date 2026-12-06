@@ -23,7 +23,8 @@ int targetFor (const juce::String& id)
 struct SrcDef { int src; const char* name; };
 const SrcDef kSources[] = {
     { 1, "LFO 1" }, { 8, "LFO 2" }, { 14, "LFO 3" }, { 15, "LFO 4" }, { 2, "ENV MOD" }, { 3, "ENV FILTRE" }, { 13, "ENV PITCH" }, { 16, "DESSIN" }, { 7, "ALEA" },
-    { 9, "MACRO 1" }, { 10, "MACRO 2" }, { 11, "MACRO 3" }, { 12, "MACRO 4" }, { 4, "VELOCITE" }, { 5, "NOTE" }, { 6, "MOLETTE" }, { 17, "AFTERTOUCH" }, { 18, "SEQ" } };
+    { 9, "MACRO 1" }, { 10, "MACRO 2" }, { 11, "MACRO 3" }, { 12, "MACRO 4" }, { 4, "VELOCITE" }, { 5, "NOTE" }, { 6, "MOLETTE" }, { 17, "AFTERTOUCH" }, { 18, "SEQ" },
+    { 19, "LFO A" }, { 20, "LFO B" }, { 21, "LFO C" }, { 22, "COURBE A" }, { 23, "COURBE B" }, { 24, "COURBE C" } };
 }
 
 //==============================================================================
@@ -448,6 +449,295 @@ struct SeqGrid : public juce::Component
 };
 
 //==============================================================================
+// Petite barre de réglage (vue MOD des oscillateurs) : le nom et la valeur sont écrits dans la barre.
+// Bipolaire (quantités) : remplie depuis le centre. Double-clic = valeur par défaut.
+struct MiniBar : public juce::Slider
+{
+    MiniBar (const juce::String& n, juce::Colour c, bool bip) : name (n), colour (c), bipolar (bip)
+    {
+        setSliderStyle (juce::Slider::LinearBar);
+        setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        setVelocityBasedMode (false);
+        setMouseDragSensitivity (220);
+    }
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        const float alpha = isEnabled() ? 1.0f : 0.35f;
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (r, 3.0f);
+        const float p = (float) valueToProportionOfLength (getValue());
+        const float a = bipolar ? 0.5f : 0.0f;
+        auto fill = r.withX (r.getX() + r.getWidth() * juce::jmin (a, p)).withWidth (r.getWidth() * std::abs (p - a));
+        g.setColour (colour.withAlpha (0.45f * alpha));
+        g.fillRoundedRectangle (fill, 3.0f);
+        if (bipolar)
+        {
+            g.setColour (Pal::dim.withAlpha (0.5f));
+            g.drawVerticalLine ((int) r.getCentreX(), r.getY() + 2.0f, r.getBottom() - 2.0f);
+        }
+        g.setColour (colour.withAlpha (0.7f * alpha));
+        g.drawRoundedRectangle (r, 3.0f, 1.0f);
+        g.setColour (Pal::text.withAlpha (alpha));
+        g.setFont (Pal::mono (9.5f, true));
+        g.drawText (name, getLocalBounds().reduced (6, 0), juce::Justification::centredLeft);
+        g.drawText (fmt ? fmt (getValue()) : juce::String (getValue(), 2), getLocalBounds().reduced (6, 0), juce::Justification::centredRight);
+    }
+    juce::String name;
+    juce::Colour colour;
+    bool bipolar = false;
+    std::function<juce::String (double)> fmt;
+};
+
+//==============================================================================
+// Éditeur de la COURBE d'un oscillateur : clic = ajoute un point, glisser = déplace, double-clic sur un point = l'enlève,
+// la poignée ronde au milieu d'un segment se tire vers le haut ou le bas pour le courber. Clic droit = formes toutes prêtes.
+// Maj enfoncé : les points s'aimantent sur la grille (16 cases).
+struct CurveView : public juce::Component
+{
+    CurveView (MonSyntheProcessor& p, int o, juce::Colour c) : proc (p), osc (o), colour (c) {}
+
+    juce::Rectangle<float> area() const { return getLocalBounds().toFloat().reduced (7.0f, 6.0f); }
+    juce::Point<float> toScreen (float x, float y) const { auto a = area(); return { a.getX() + a.getWidth() * x, a.getBottom() - a.getHeight() * y }; }
+    juce::Point<float> handleOf (const std::vector<ModCurves::Point>& pts, size_t i) const
+    {
+        const auto& a = pts[i];
+        const auto& b = pts[i + 1];
+        return toScreen (0.5f * (a.x + b.x), a.y + (b.y - a.y) * ModCurves::shapeT (0.5f, a.t));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (r, 4.0f);
+        auto a = area();
+        for (int k = 1; k < 16; ++k)
+        {
+            g.setColour (Pal::dim.withAlpha (k % 4 == 0 ? 0.28f : 0.10f));
+            g.drawVerticalLine ((int) (a.getX() + a.getWidth() * (float) k / 16.0f), a.getY(), a.getBottom());
+        }
+        g.setColour (Pal::dim.withAlpha (0.18f));
+        g.drawHorizontalLine ((int) a.getCentreY(), a.getX(), a.getRight());
+
+        const auto pts = proc.modCurves.getPoints (osc);
+        if (pts.size() < 2)
+            return;
+        ModCurves::Snap snap;
+        proc.modCurves.read (osc, snap);
+        juce::Path p;
+        const int n = juce::jmax (32, (int) a.getWidth());
+        for (int i = 0; i <= n; ++i)
+        {
+            const float x = (float) i / (float) n;
+            const auto s = toScreen (x, snap.valueAt (x));
+            if (i == 0) p.startNewSubPath (s); else p.lineTo (s);
+        }
+        juce::Path fill (p);
+        fill.lineTo (a.getRight(), a.getBottom());
+        fill.lineTo (a.getX(), a.getBottom());
+        fill.closeSubPath();
+        g.setColour (colour.withAlpha (0.14f));
+        g.fillPath (fill);
+        g.setColour (colour);
+        g.strokePath (p, juce::PathStrokeType (1.8f));
+
+        for (size_t i = 0; i + 1 < pts.size(); ++i)
+        {
+            const auto h = handleOf (pts, i);
+            g.setColour (colour.withAlpha (std::abs (pts[i].t) > 0.001f ? 0.8f : 0.35f));
+            g.drawEllipse (h.x - 3.0f, h.y - 3.0f, 6.0f, 6.0f, 1.2f);
+        }
+        for (size_t i = 0; i < pts.size(); ++i)
+        {
+            const auto s = toScreen (pts[i].x, pts[i].y);
+            g.setColour ((int) i == drag ? juce::Colours::white : colour.brighter (0.5f));
+            g.fillEllipse (s.x - 4.0f, s.y - 4.0f, 8.0f, 8.0f);
+        }
+
+        // point qui parcourt la courbe à la vitesse réglée (aperçu : chaque note, elle, repart du début)
+        const auto pre = juce::String ("cv") + "ABC"[osc];
+        const int sync = (int) proc.apvts.getRawParameterValue (pre + "Sync")->load();
+        const int mode = (int) proc.apvts.getRawParameterValue (pre + "Mode")->load();
+        const double bpm = juce::jmax (20.0, proc.getHostBpm());
+        const double dur = sync > 0 ? MonSyntheProcessor::lfoBeatsPerCycle (sync) * 60.0 / bpm
+                                    : (double) proc.apvts.getRawParameterValue (pre + "Time")->load();
+        const double secs = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        double ph = std::fmod (secs / juce::jmax (0.02, dur) / (mode == 2 ? 2.0 : 1.0), 1.0);
+        if (mode == 2) ph = ph < 0.5 ? ph * 2.0 : 2.0 - ph * 2.0;
+        const auto dot = toScreen ((float) ph, snap.valueAt ((float) ph));
+        g.setColour (juce::Colours::white);
+        g.fillEllipse (dot.x - 3.0f, dot.y - 3.0f, 6.0f, 6.0f);
+    }
+
+    int pointAt (juce::Point<float> m, const std::vector<ModCurves::Point>& pts) const
+    {
+        for (size_t i = 0; i < pts.size(); ++i)
+            if (toScreen (pts[i].x, pts[i].y).getDistanceFrom (m) < 7.0f)
+                return (int) i;
+        return -1;
+    }
+    int handleAt (juce::Point<float> m, const std::vector<ModCurves::Point>& pts) const
+    {
+        for (size_t i = 0; i + 1 < pts.size(); ++i)
+            if (handleOf (pts, i).getDistanceFrom (m) < 6.0f)
+                return (int) i;
+        return -1;
+    }
+    void fromScreen (juce::Point<float> m, bool snapGrid, float& x, float& y) const
+    {
+        auto a = area();
+        x = juce::jlimit (0.0f, 1.0f, (m.x - a.getX()) / a.getWidth());
+        y = juce::jlimit (0.0f, 1.0f, (a.getBottom() - m.y) / a.getHeight());
+        if (snapGrid)
+        {
+            x = std::round (x * 16.0f) / 16.0f;
+            y = std::round (y * 8.0f) / 8.0f;
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        auto pts = proc.modCurves.getPoints (osc);
+        const auto m = e.position;
+        if (e.mods.isPopupMenu())
+        {
+            shapeMenu();
+            return;
+        }
+        drag = pointAt (m, pts);
+        bend = drag < 0 ? handleAt (m, pts) : -1;
+        if (drag < 0 && bend < 0 && (int) pts.size() < ModCurves::maxPoints)
+        {
+            float x, y;
+            fromScreen (m, e.mods.isShiftDown(), x, y);
+            if (x > 0.0f && x < 1.0f)
+            {
+                pts.push_back ({ x, y, 0.0f });
+                std::sort (pts.begin(), pts.end(), [] (const ModCurves::Point& p1, const ModCurves::Point& p2) { return p1.x < p2.x; });
+                proc.modCurves.setPoints (osc, pts);
+                pts = proc.modCurves.getPoints (osc);
+                drag = pointAt (m, pts);
+            }
+        }
+        bendStartT = bend >= 0 ? pts[(size_t) bend].t : 0.0f;
+        repaint();
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        auto pts = proc.modCurves.getPoints (osc);
+        if (drag >= 0 && drag < (int) pts.size())
+        {
+            float x, y;
+            fromScreen (e.position, e.mods.isShiftDown(), x, y);
+            const size_t i = (size_t) drag;
+            if (i == 0) x = 0.0f;
+            else if (i == pts.size() - 1) x = 1.0f;
+            else x = juce::jlimit (pts[i - 1].x + 0.001f, pts[i + 1].x - 0.001f, x);
+            pts[i].x = x;
+            pts[i].y = y;
+            proc.modCurves.setPoints (osc, pts);
+        }
+        else if (bend >= 0 && bend + 1 < (int) pts.size())
+        {
+            const size_t i = (size_t) bend;
+            const bool rising = pts[i + 1].y >= pts[i].y;
+            const float dy = (float) e.getDistanceFromDragStartY() / 70.0f;      // vers le haut = le segment se bombe vers le haut
+            pts[i].t = juce::jlimit (-1.0f, 1.0f, bendStartT + (rising ? dy : -dy));
+            proc.modCurves.setPoints (osc, pts);
+        }
+        repaint();
+    }
+
+    void mouseUp (const juce::MouseEvent&) override { drag = bend = -1; repaint(); }
+
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        auto pts = proc.modCurves.getPoints (osc);
+        const int i = pointAt (e.position, pts);
+        if (i > 0 && i < (int) pts.size() - 1)
+        {
+            pts.erase (pts.begin() + i);
+            proc.modCurves.setPoints (osc, pts);
+        }
+        else
+        {
+            const int h = handleAt (e.position, pts);       // double-clic sur une poignée : segment droit
+            if (h >= 0)
+            {
+                pts[(size_t) h].t = 0.0f;
+                proc.modCurves.setPoints (osc, pts);
+            }
+        }
+        drag = bend = -1;
+        repaint();
+    }
+
+    void shapeMenu()
+    {
+        juce::PopupMenu m;
+        m.addSectionHeader ("COURBE " + juce::String::charToString ("ABC"[osc]));
+        const char* names[] = { "Montee puis descente (defaut)", "Rampe montante", "Rampe descendante", "Triangle", "Chute rapide",
+                                "Marches (4)", "Marches (8)", "Pompe (4 coups)", "Hasard", "Plat (milieu)" };
+        for (int i = 0; i < 10; ++i)
+            m.addItem (1 + i, names[i]);
+        juce::Component::SafePointer<CurveView> safe (this);
+        m.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r) { if (safe != nullptr && r > 0) safe->setShape (r - 1); });
+    }
+
+    void setShape (int kind)
+    {
+        using P = ModCurves::Point;
+        std::vector<P> pts;
+        switch (kind)
+        {
+            case 1: pts = { { 0, 0, 0 }, { 1, 1, 0 } }; break;
+            case 2: pts = { { 0, 1, 0 }, { 1, 0, 0 } }; break;
+            case 3: pts = { { 0, 0, 0 }, { 0.5f, 1, 0 }, { 1, 0, 0 } }; break;
+            case 4: pts = { { 0, 1, -0.7f }, { 1, 0, 0 } }; break;
+            case 5: case 6:
+            {
+                const int n = kind == 5 ? 4 : 8;
+                for (int k = 0; k < n; ++k)
+                {
+                    const float y = (float) k / (float) (n - 1);
+                    pts.push_back ({ (float) k / (float) n, y, 0 });
+                    pts.push_back ({ (float) (k + 1) / (float) n - 0.002f, y, 0 });
+                }
+                pts.back().x = 1.0f;
+                break;
+            }
+            case 7:
+                for (int k = 0; k < 4; ++k)
+                {
+                    pts.push_back ({ k * 0.25f, 0, -0.6f });
+                    pts.push_back ({ k * 0.25f + 0.24f, 1, 0 });
+                }
+                pts.back().x = 1.0f;
+                break;
+            case 8:
+            {
+                juce::Random rnd;
+                for (int k = 0; k < 8; ++k)
+                    pts.push_back ({ (float) k / 7.0f, rnd.nextFloat(), (rnd.nextFloat() - 0.5f) * 0.8f });
+                break;
+            }
+            case 9: pts = { { 0, 0.5f, 0 }, { 1, 0.5f, 0 } }; break;
+            default: proc.modCurves.setDefault (osc); repaint(); return;
+        }
+        proc.modCurves.setPoints (osc, pts);
+        repaint();
+    }
+
+    MonSyntheProcessor& proc;
+    int osc;
+    juce::Colour colour;
+    int drag = -1, bend = -1;
+    float bendStartT = 0.0f;
+};
+
+//==============================================================================
 struct MS0Editor::Content : public juce::Component
 {
     struct Panel { juce::Rectangle<int> r; juce::String title; int role; };
@@ -521,6 +811,7 @@ struct MS0Editor::Content : public juce::Component
     juce::ComboBox* combo (const juce::String& id, int x, int y, int w, std::vector<juce::Component*>* group = nullptr)
     {
         auto* c = new juce::ComboBox();
+        c->getProperties().set ("pid", id);
         combos.add (c);
         if (auto* cp = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (id)))
             c->addItemList (cp->choices, 1);
@@ -717,6 +1008,7 @@ struct MS0Editor::Content : public juce::Component
         const int role = o == 0 ? 0 : o == 1 ? 4 : 5;
         oscX0[o] = x0;
         panels.push_back ({ { x0, 54, 352, 248 }, titles[o], role });
+        const int firstChild = getNumChildComponents();
         for (int t = 0; t < 3; ++t)
             tableButton (tabIds[o][t], t + 1, x0 + 8 + t * 114, 78, 108);
         combo (warpMode[o], x0 + 8, 104, 150);
@@ -729,6 +1021,116 @@ struct MS0Editor::Content : public juce::Component
         const char* ids[6]    = { posIds[o], morphIds[o], warpAmt[o], octIds[o], tuneIds[o], levelIds[o] };
         for (int i = 0; i < 6; ++i)
             knob (ids[i], labels[i], x0 + 8 + i * 56, y, role, nullptr, 56);
+        for (int c = firstChild; c < getNumChildComponents(); ++c)
+            sonComps[o].push_back (getChildComponent (c));
+
+        // bascule SON / MOD dans le titre du bloc
+        oscViewBtn[o][0] = button ("SON", x0 + 352 - 96, 57, 44, 18, [this, o] { setOscView (o, false); });
+        oscViewBtn[o][1] = button ("MOD", x0 + 352 - 50, 57, 44, 18, [this, o] { setOscView (o, true); });
+        for (auto* b : oscViewBtn[o])
+            b->setColour (juce::TextButton::buttonOnColourId, Pal::role (role).withAlpha (0.6f));
+        buildOscMod (o, x0, role);
+        setOscView (o, false);
+    }
+
+    // Vue MOD d'un oscillateur : un LFO et une COURBE, deux cibles chacun (POSITION, MORPH, WARP, NIVEAU, HAUTEUR)
+    void buildOscMod (int o, int x0, int role)
+    {
+        const juce::String L = juce::String ("lfo") + "ABC"[o], C = juce::String ("cv") + "ABC"[o];
+        auto& g = modComps[o];
+        const auto col = Pal::role (role);
+        auto pct = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+
+        // LFO
+        g.push_back (combo (L + "Shape", x0 + 8, 88, 96));
+        g.push_back (combo (L + "Sync", x0 + 108, 88, 70));
+        g.push_back (combo (L + "Dst1", x0 + 182, 88, 80));
+        g.push_back (combo (L + "Dst2", x0 + 266, 88, 80));
+        oscRateBar[o] = bar (L + "Rate", "VITESSE", x0 + 8, 113, 170, 18, col, false, [] (double v) { return juce::String (v, 2) + " Hz"; });
+        g.push_back (oscRateBar[o]);
+        g.push_back (bar (L + "Amt1", "QTE", x0 + 182, 113, 80, 18, col, true, pct));
+        g.push_back (bar (L + "Amt2", "QTE", x0 + 266, 113, 80, 18, col, true, pct));
+
+        // COURBE
+        g.push_back (combo (C + "Sync", x0 + 8, 146, 80));
+        g.push_back (combo (C + "Mode", x0 + 92, 146, 86));
+        g.push_back (combo (C + "Dst1", x0 + 182, 146, 80));
+        g.push_back (combo (C + "Dst2", x0 + 266, 146, 80));
+        oscTimeBar[o] = bar (C + "Time", "DUREE", x0 + 8, 171, 170, 18, col, false, [] (double v) { return juce::String (v, 2) + " s"; });
+        g.push_back (oscTimeBar[o]);
+        g.push_back (bar (C + "Amt1", "QTE", x0 + 182, 171, 80, 18, col, true, pct));
+        g.push_back (bar (C + "Amt2", "QTE", x0 + 266, 171, 80, 18, col, true, pct));
+
+        auto* cv = new CurveView (proc, o, col);
+        curveViews.add (cv);
+        addAndMakeVisible (cv);
+        cv->setBounds (x0 + 8, 194, 336, 102);
+        g.push_back (cv);
+
+        // une cible choisie avec une quantité à zéro : on met 50 % pour que ça s'entende tout de suite
+        for (const auto& pre : { L, C })
+            for (int k = 1; k <= 2; ++k)
+            {
+                const juce::String d = pre + "Dst" + juce::String (k), a = pre + "Amt" + juce::String (k);
+                for (auto* cb : combos)
+                    if (cb->getProperties()["pid"].toString() == d)
+                        cb->onChange = [this, d, a] { if ((int) raw (d) > 0 && std::abs (raw (a)) < 0.001f) setParam (a, 0.5f); };
+            }
+    }
+
+    MiniBar* bar (const juce::String& id, const juce::String& name, int x, int y, int w, int h, juce::Colour c, bool bip,
+                  std::function<juce::String (double)> fmt)
+    {
+        auto* b = new MiniBar (name, c, bip);
+        b->fmt = std::move (fmt);
+        bars.add (b);
+        addAndMakeVisible (b);
+        b->setBounds (x, y, w, h);
+        barAtt.push_back (std::make_unique<APVTS::SliderAttachment> (apvts, id, *b));
+        if (auto* rp = apvts.getParameter (id))
+            b->setDoubleClickReturnValue (true, rp->convertFrom0to1 (rp->getDefaultValue()));
+        return b;
+    }
+
+    void setOscView (int o, bool mod)
+    {
+        oscMod[o] = mod;
+        for (auto* c : sonComps[o]) c->setVisible (! mod);
+        for (auto* c : modComps[o]) c->setVisible (mod);
+        oscViewBtn[o][0]->setToggleState (! mod, juce::dontSendNotification);
+        oscViewBtn[o][1]->setToggleState (mod, juce::dontSendNotification);
+        repaint();
+    }
+
+    // un module de l'oscillateur o est-il branché ? (pour allumer le bouton MOD)
+    bool oscModActive (int o) const
+    {
+        const juce::String L = juce::String ("lfo") + "ABC"[o], C = juce::String ("cv") + "ABC"[o];
+        for (const auto& pre : { L, C })
+            for (int k = 1; k <= 2; ++k)
+                if ((int) raw (pre + "Dst" + juce::String (k)) > 0 && std::abs (raw (pre + "Amt" + juce::String (k))) > 0.001f)
+                    return true;
+        return false;
+    }
+
+    // quantité totale envoyée par les modules d'oscillateur sur un potard (anneau blanc, comme pour la matrice)
+    float oscModAmountFor (const juce::String& paramId) const
+    {
+        static const char* ids[3][4] = { { "position", "morphA", "warpAmtA", "oscALevel" }, { "oscBPos", "morphB", "warpAmtB", "oscBLevel" },
+                                         { "oscCPos", "morphC", "warpAmtC", "oscCLevel" } };
+        for (int o = 0; o < 3; ++o)
+            for (int t = 0; t < 4; ++t)
+                if (paramId == ids[o][t])
+                {
+                    float total = 0.0f;
+                    const juce::String L = juce::String ("lfo") + "ABC"[o], C = juce::String ("cv") + "ABC"[o];
+                    for (const auto& pre : { L, C })
+                        for (int k = 1; k <= 2; ++k)
+                            if ((int) raw (pre + "Dst" + juce::String (k)) == t + 1)
+                                total += raw (pre + "Amt" + juce::String (k));
+                    return total;
+                }
+        return 0.0f;
     }
 
     void buildMixer()
@@ -820,11 +1222,11 @@ struct MS0Editor::Content : public juce::Component
         int i = 0;
         for (const auto& sd : kSources)
         {
-            auto* pl = new SourcePill (sd.src, sd.name, Pal::role (sd.src == 9 || (sd.src >= 10 && sd.src <= 12) ? 4 : (sd.src == 1 || sd.src == 8 || sd.src == 14 || sd.src == 15) ? 0 : (sd.src == 2 || sd.src == 3 || sd.src == 13) ? 1 : sd.src == 18 ? 5 : 3));
+            auto* pl = new SourcePill (sd.src, sd.name, Pal::role (sd.src == 9 || (sd.src >= 10 && sd.src <= 12) ? 4 : (sd.src == 1 || sd.src == 8 || sd.src == 14 || sd.src == 15 || (sd.src >= 19 && sd.src <= 21)) ? 0 : (sd.src == 2 || sd.src == 3 || sd.src == 13 || sd.src >= 22) ? 1 : sd.src == 18 ? 5 : 3));
             pills.add (pl);
             addAndMakeVisible (pl);
-            const int row = i < 9 ? 0 : 1, col = i < 9 ? i : i - 9;
-            pl->setBounds (16 + col * 82, 512 + row * 28, 78, 24);
+            const int row = i < 12 ? 0 : 1, col = i < 12 ? i : i - 12;       // 24 sources : deux rangées de 12
+            pl->setBounds (16 + col * 61, 512 + row * 28, 58, 24);
             ++i;
         }
         const char* tabs[] = { "ENVELOPPES", "LFO", "JEU", "SEQ", "ROUTES", "DESSIN" };
@@ -1180,6 +1582,17 @@ struct MS0Editor::Content : public juce::Component
                 drawRateKnob->slider.setEnabled (! synced);
                 drawRateKnob->setAlpha (synced ? 0.4f : 1.0f);
             }
+            for (int o = 0; o < 3; ++o)
+            {
+                const juce::String L = juce::String ("lfo") + "ABC"[o], C = juce::String ("cv") + "ABC"[o];
+                if (oscRateBar[o] != nullptr) oscRateBar[o]->setEnabled ((int) raw (L + "Sync") == 0);
+                if (oscTimeBar[o] != nullptr) oscTimeBar[o]->setEnabled ((int) raw (C + "Sync") == 0);
+                if (oscViewBtn[o][1] != nullptr)
+                    oscViewBtn[o][1]->setButtonText (oscModActive (o) ? "MOD *" : "MOD");
+                if (oscMod[o])
+                    for (auto* cv : curveViews)
+                        if (cv->osc == o) cv->repaint();
+            }
             if (modTabBtn[4] != nullptr)
                 modTabBtn[4]->setButtonText ("ROUTES " + juce::String (usedRoutes()) + "/" + juce::String (numSlots));
         }
@@ -1212,7 +1625,34 @@ struct MS0Editor::Content : public juce::Component
         g.setColour (Pal::dim);
         g.setFont (Pal::mono (8.5f));
         for (int o = 0; o < 3; ++o)
-            g.drawText ("MORPH :  0 = 1   50 % = 2   100 % = 3", oscX0[o] + 164, 108, 180, 12, juce::Justification::centredRight);
+        {
+            if (! oscMod[o])
+            {
+                g.setColour (Pal::dim);
+                g.setFont (Pal::mono (8.5f));
+                g.drawText ("MORPH :  0 = 1   50 % = 2   100 % = 3", oscX0[o] + 164, 108, 180, 12, juce::Justification::centredRight);
+                continue;
+            }
+            const int x0 = oscX0[o];
+            const auto col = Pal::role (o == 0 ? 0 : o == 1 ? 4 : 5);
+            g.setFont (Pal::mono (9.5f, true));
+            g.setColour (col);
+            g.drawText ("LFO", x0 + 8, 76, 40, 11, juce::Justification::centredLeft);
+            g.drawText ("COURBE", x0 + 8, 134, 60, 11, juce::Justification::centredLeft);
+            g.setFont (Pal::mono (8.5f));
+            g.setColour (Pal::dim);
+            g.drawText ("FORME", x0 + 40, 76, 60, 11, juce::Justification::centredLeft);
+            g.drawText ("SYNC", x0 + 108, 76, 70, 11, juce::Justification::centredLeft);
+            g.drawText ("DUREE", x0 + 56, 134, 40, 11, juce::Justification::centredLeft);
+            g.drawText ("MODE", x0 + 92, 134, 80, 11, juce::Justification::centredLeft);
+            for (int row = 0; row < 2; ++row)
+            {
+                g.drawText ("CIBLE 1", x0 + 182, row == 0 ? 76 : 134, 80, 11, juce::Justification::centredLeft);
+                g.drawText ("CIBLE 2", x0 + 266, row == 0 ? 76 : 134, 80, 11, juce::Justification::centredLeft);
+            }
+        }
+        g.setColour (Pal::dim);
+        g.setFont (Pal::mono (8.5f));
         if (curModTab == 1)
         {
             for (int l = 0; l < 4; ++l)
@@ -1279,6 +1719,7 @@ struct MS0Editor::Content : public juce::Component
                 if ((int) raw (n + "Src") > 0 && (int) raw (n + "Dst") == k->target)
                     total += raw (n + "Amt");
             }
+            total += oscModAmountFor (k->paramId);
             if (std::abs (total) < 0.001f)
                 continue;
             auto& sl = k->slider;
@@ -1307,6 +1748,14 @@ struct MS0Editor::Content : public juce::Component
     juce::OwnedArray<WaveView> waves;
     juce::OwnedArray<EnvView> envViews;
     juce::OwnedArray<LfoView> lfoViews;
+    juce::OwnedArray<MiniBar> bars;
+    std::vector<std::unique_ptr<APVTS::SliderAttachment>> barAtt;
+    juce::OwnedArray<CurveView> curveViews;
+    std::vector<juce::Component*> sonComps[3], modComps[3];
+    juce::TextButton* oscViewBtn[3][2] {};
+    MiniBar* oscRateBar[3] {};
+    MiniBar* oscTimeBar[3] {};
+    bool oscMod[3] {};
     std::unique_ptr<DrawLfoView> drawView;
     KnobComp* drawRateKnob = nullptr;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -1421,6 +1870,12 @@ void MS0Editor::filesDropped (const juce::StringArray& files, int x, int)
 void MS0Editor::timerCallback()
 {
     content->refreshTexts();
+}
+
+void MS0Editor::showOscModForSnapshot (bool mod)
+{
+    for (int o = 0; o < 3; ++o)
+        content->setOscView (o, mod);
 }
 
 void MS0Editor::showTabForSnapshot (int modTab, int fxTab)

@@ -3107,13 +3107,13 @@ void MonSyntheEditor::showModMenu (Knob& knob)
     menu.addSectionHeader ("MODULER  " + targets[target]);
 
     // routes déjà présentes vers cette cible
-    std::array<int, 18> slotOf {};
+    std::array<int, 32> slotOf {};
     slotOf.fill (-1);
     for (int s = 1; s <= SynthVoice::numMixSlots; ++s)
     {
         const juce::String n = "mx" + juce::String (s);
         const int src = (int) paramPlain (n + "Src");
-        if (src > 0 && src < 18 && (int) paramPlain (n + "Dst") == target && std::abs (paramPlain (n + "Amt")) > 0.001f)
+        if (src > 0 && src < 32 && (int) paramPlain (n + "Dst") == target && std::abs (paramPlain (n + "Amt")) > 0.001f)
             slotOf[(size_t) src] = s;
     }
 

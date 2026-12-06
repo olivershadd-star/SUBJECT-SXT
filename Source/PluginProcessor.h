@@ -281,6 +281,53 @@ struct StepSequencerData
 };
 
 //==============================================================================
+// Courbes de modulation des oscillateurs A, B, C (« COURBE » dans la vue MOD de chaque bloc) : 2 à 16 points posés à la souris.
+// Chaque point : x (0..1, début -> fin du cycle), y (0..1) et la tension du segment qui part de ce point (-1..1, 0 = droit).
+// Lues par le thread audio, modifiées par l'interface -> atomiques. Enregistrées dans le preset et le projet (nœud CURVES).
+struct ModCurves
+{
+    static constexpr int numCurves = 3;
+    static constexpr int maxPoints = 16;
+
+    struct Point { float x, y, t; };
+    struct Snap
+    {
+        int n = 0;
+        std::array<Point, maxPoints> p {};
+        float valueAt (float x) const noexcept;       // valeur de la courbe (0..1) en x (0..1)
+    };
+
+    ModCurves();
+
+    void setDefault (int c);                           // courbe de départ (montée rapide, descente douce)
+    void setAllDefault() { for (int c = 0; c < numCurves; ++c) setDefault (c); }
+    void setPoints (int c, const std::vector<Point>& pts);
+    std::vector<Point> getPoints (int c) const;
+    void read (int c, Snap& s) const noexcept;         // copie pour le thread audio
+
+    juce::ValueTree toValueTree() const;
+    void fromValueTree (const juce::ValueTree&);       // nœud absent ou invalide -> courbes par défaut
+    static juce::String encode (const std::vector<Point>&);
+    static std::vector<Point> decode (const juce::String&);
+
+    // tension : 0 = droit ; > 0 démarre lentement ; < 0 démarre vite
+    static float shapeT (float u, float tension) noexcept
+    {
+        if (std::abs (tension) < 0.001f) return u;
+        const float k = tension * 7.0f;
+        return (std::exp (k * u) - 1.0f) / (std::exp (k) - 1.0f);
+    }
+
+    struct Curve
+    {
+        std::atomic<int> n { 0 };
+        std::array<std::atomic<float>, maxPoints> x, y, t;
+    };
+    std::array<Curve, numCurves> curves;
+    std::atomic<int> revision { 0 };
+};
+
+//==============================================================================
 class SynthSound : public juce::SynthesiserSound
 {
 public:
@@ -296,7 +343,8 @@ public:
     static constexpr int numMixSlots = 12;
 
     SynthVoice (juce::AudioProcessorValueTreeState& state, const WavetableBank& wavetables,
-                std::atomic<float>& modWheelRef, std::atomic<float>& pressureRef, std::atomic<float>& seqModRef, std::atomic<double>& bpmRef);
+                std::atomic<float>& modWheelRef, std::atomic<float>& pressureRef, std::atomic<float>& seqModRef, std::atomic<double>& bpmRef,
+                const ModCurves& curvesRef);
 
     void prepare (double sampleRate, int blockSize);
 
@@ -602,6 +650,15 @@ private:
     ms::EnvShape shAmp, shFlt, shMod;
     std::array<float, 4> rndCur {}, rndNext {};
 
+    // Modulation propre à chaque oscillateur (vue MOD des blocs A, B, C) : un LFO et une courbe, deux cibles chacun.
+    // Tout a son propre générateur de hasard : le hasard des anciens sons (rng) n'est jamais consommé par ces modules.
+    const ModCurves& curves;
+    juce::Random modRng;
+    std::array<double, 3> oLfoPhase {}, cvPhase {};
+    std::array<float, 3> oRndCur {}, oRndNext {};
+    std::array<float, 3> oscSemi {};          // hauteur de chaque oscillateur (demi-tons), fournie par sa modulation
+    std::array<ModCurves::Snap, 3> cvSnap {};
+
     Decim oscDec;
     std::array<float, 16> oDlyL {}, oDlyR {};   // retard du signal des oscillateurs quand le suréchantillonnage est inutile
     int oDlyPos = 0;
@@ -670,6 +727,7 @@ public:
 
     // Séquenceur
     StepSequencerData sequencer;
+    ModCurves modCurves;                       // courbes de modulation des oscillateurs A, B, C (vue MOD)
     juce::MidiKeyboardState keyboardState;     // clavier a l'ecran : notes jouees a la souris, et MIDI recu (touches allumees)
     std::atomic<int> currentStep { -1 };
 
@@ -701,6 +759,8 @@ public:
     }
     static juce::StringArray modSourceNames();
     static juce::StringArray modTargetNames();
+    static juce::StringArray oscModTargetNames();      // cibles des modules LFO / COURBE d'un oscillateur
+    static juce::StringArray curveModeNames();
 
     // Banque de presets (fichiers .mspreset dans le dossier utilisateur)
     static juce::File getPresetDirectory();

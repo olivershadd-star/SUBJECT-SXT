@@ -28,7 +28,8 @@ int main()
                            { "lfo_sync.png", find ("Stab Acide"), 1 },
                            { "seq_note.png", find ("Rave Saw"), 3 },
                            { "seq_mod.png", find ("Acide Plis"), 33 },
-                           { "seq_velo.png", find ("Stab Acide"), 13 } };
+                           { "seq_velo.png", find ("Stab Acide"), 13 },
+                           { "mod.png", find ("Indus Pompe"), 1 } };
 
     std::unique_ptr<juce::AudioProcessorEditor> base (proc.createEditor());
     auto* ed = dynamic_cast<MS0Editor*> (base.get());
@@ -49,6 +50,15 @@ int main()
             auto set = [&] (const char* id, float v) { auto* q = proc.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
             set ("lfo2Sync", 5.0f); set ("lfo3Sync", 7.0f); set ("lfo4Shape", 5.0f); set ("lfo4Sync", 6.0f);
         }
+        const bool modView = std::string (s.file) == "mod.png";      // vue MOD des trois oscillateurs
+        if (modView)
+        {
+            auto set = [&] (const char* id, float v) { auto* q = proc.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+            set ("oscCLevel", 0.3f); set ("lfoCShape", 6.0f); set ("lfoCSync", 6.0f); set ("lfoCDst1", 2.0f); set ("lfoCAmt1", 0.6f);
+            set ("cvCMode", 2.0f); set ("cvCDst1", 1.0f); set ("cvCAmt1", 0.5f);
+            proc.modCurves.setPoints (2, { { 0.0f, 0.2f, 0.0f }, { 0.3f, 0.9f, -0.5f }, { 0.55f, 0.4f, 0.3f }, { 0.8f, 0.7f, 0.0f }, { 1.0f, 0.1f, 0.0f } });
+        }
+        ed->showOscModForSnapshot (modView);
         const int tab = s.menu % 10;
         ed->snapshotSetup (tab == 3, s.menu / 10 == 3 ? 5 : s.menu == 13 ? 1 : 0);
         ed->showTabForSnapshot (tab, tab % 4);

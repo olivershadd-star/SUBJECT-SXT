@@ -759,9 +759,136 @@ static float lfoValue (int shape, double ph)
     }
 }
 
+//==============================================================================
+// Courbes de modulation des oscillateurs
+//==============================================================================
+ModCurves::ModCurves()
+{
+    for (auto& c : curves)
+        for (int i = 0; i < maxPoints; ++i)
+        {
+            c.x[(size_t) i].store (0.0f);
+            c.y[(size_t) i].store (0.0f);
+            c.t[(size_t) i].store (0.0f);
+        }
+    setAllDefault();
+}
+
+void ModCurves::setDefault (int c)
+{
+    setPoints (c, { { 0.0f, 0.0f, -0.4f }, { 0.2f, 1.0f, -0.5f }, { 1.0f, 0.0f, 0.0f } });
+}
+
+void ModCurves::setPoints (int c, const std::vector<Point>& in)
+{
+    if (! juce::isPositiveAndBelow (c, numCurves))
+        return;
+    std::vector<Point> pts (in);
+    std::sort (pts.begin(), pts.end(), [] (const Point& a, const Point& b) { return a.x < b.x; });
+    if (pts.size() > (size_t) maxPoints)
+        pts.resize ((size_t) maxPoints);
+    if (pts.size() < 2)
+        pts = { { 0.0f, 0.0f, 0.0f }, { 1.0f, 1.0f, 0.0f } };
+    pts.front().x = 0.0f;                   // le premier point est toujours au début, le dernier à la fin
+    pts.back().x = 1.0f;
+    auto& cv = curves[(size_t) c];
+    const int n = (int) pts.size();
+    cv.n.store (0);                         // pendant la copie, le thread audio voit une courbe vide (valeur figée)
+    for (int i = 0; i < n; ++i)
+    {
+        cv.x[(size_t) i].store (juce::jlimit (0.0f, 1.0f, pts[(size_t) i].x));
+        cv.y[(size_t) i].store (juce::jlimit (0.0f, 1.0f, pts[(size_t) i].y));
+        cv.t[(size_t) i].store (juce::jlimit (-1.0f, 1.0f, pts[(size_t) i].t));
+    }
+    cv.n.store (n);
+    ++revision;
+}
+
+std::vector<ModCurves::Point> ModCurves::getPoints (int c) const
+{
+    std::vector<Point> pts;
+    if (! juce::isPositiveAndBelow (c, numCurves))
+        return pts;
+    const auto& cv = curves[(size_t) c];
+    const int n = juce::jlimit (0, maxPoints, cv.n.load());
+    for (int i = 0; i < n; ++i)
+        pts.push_back ({ cv.x[(size_t) i].load(), cv.y[(size_t) i].load(), cv.t[(size_t) i].load() });
+    return pts;
+}
+
+void ModCurves::read (int c, Snap& s) const noexcept
+{
+    const auto& cv = curves[(size_t) c];
+    const int n = juce::jlimit (0, maxPoints, cv.n.load());
+    if (n < 2)
+        return;                             // courbe en cours de copie : on garde la précédente
+    s.n = n;
+    for (int i = 0; i < n; ++i)
+        s.p[(size_t) i] = { cv.x[(size_t) i].load(), cv.y[(size_t) i].load(), cv.t[(size_t) i].load() };
+}
+
+float ModCurves::Snap::valueAt (float x) const noexcept
+{
+    if (n < 2)
+        return 0.0f;
+    int i = 0;
+    while (i < n - 2 && x >= p[(size_t) (i + 1)].x)
+        ++i;
+    const auto& a = p[(size_t) i];
+    const auto& b = p[(size_t) (i + 1)];
+    const float w = b.x - a.x;
+    if (w <= 1.0e-6f)
+        return b.y;
+    const float u = juce::jlimit (0.0f, 1.0f, (x - a.x) / w);
+    return a.y + (b.y - a.y) * shapeT (u, a.t);
+}
+
+juce::String ModCurves::encode (const std::vector<Point>& pts)
+{
+    juce::StringArray parts;
+    for (const auto& p : pts)
+        parts.add (juce::String (p.x, 4) + " " + juce::String (p.y, 4) + " " + juce::String (p.t, 3));
+    return parts.joinIntoString (", ");
+}
+
+std::vector<ModCurves::Point> ModCurves::decode (const juce::String& text)
+{
+    std::vector<Point> pts;
+    for (const auto& part : juce::StringArray::fromTokens (text, ",", ""))
+    {
+        const auto v = juce::StringArray::fromTokens (part.trim(), " ", "");
+        if (v.size() >= 2)
+            pts.push_back ({ v[0].getFloatValue(), v[1].getFloatValue(), v.size() >= 3 ? v[2].getFloatValue() : 0.0f });
+    }
+    return pts;
+}
+
+juce::ValueTree ModCurves::toValueTree() const
+{
+    juce::ValueTree t ("CURVES");
+    static const char* names[numCurves] = { "A", "B", "C" };
+    for (int c = 0; c < numCurves; ++c)
+        t.setProperty (names[c], encode (getPoints (c)), nullptr);
+    return t;
+}
+
+void ModCurves::fromValueTree (const juce::ValueTree& t)
+{
+    static const char* names[numCurves] = { "A", "B", "C" };
+    for (int c = 0; c < numCurves; ++c)
+    {
+        const auto pts = t.isValid() ? decode (t.getProperty (names[c]).toString()) : std::vector<Point>();
+        if (pts.size() >= 2)
+            setPoints (c, pts);
+        else
+            setDefault (c);
+    }
+}
+
 SynthVoice::SynthVoice (juce::AudioProcessorValueTreeState& state, const WavetableBank& wavetables,
-                        std::atomic<float>& modWheelRef, std::atomic<float>& pressureRef, std::atomic<float>& seqModRef, std::atomic<double>& bpmRef)
-    : apvts (state), bank (wavetables), modWheel (modWheelRef), pressure (pressureRef), seqMod (seqModRef), hostBpm (bpmRef)
+                        std::atomic<float>& modWheelRef, std::atomic<float>& pressureRef, std::atomic<float>& seqModRef, std::atomic<double>& bpmRef,
+                        const ModCurves& curvesRef)
+    : apvts (state), bank (wavetables), modWheel (modWheelRef), pressure (pressureRef), seqMod (seqModRef), hostBpm (bpmRef), curves (curvesRef)
 {
     for (int s = 0; s < numMixSlots; ++s)
     {
@@ -906,6 +1033,7 @@ void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, in
 
     pitchEnvVal = 1.0f;
     noiseEnvVal = 1.0f;
+    cvPhase = { 0.0, 0.0, 0.0 };           // les courbes des oscillateurs repartent du début à chaque note
     excEnv = 1.0f;
     tbEnv = 1.0f;
     noteSamples = 0.0;
@@ -925,6 +1053,16 @@ void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, in
         lfo2Phase = (int) param ("lfo2Sync") == 0 ? (double) rng.nextFloat() : 0.0;
         lfo3Phase = (int) param ("lfo3Sync") == 0 ? (double) rng.nextFloat() : 0.0;
         lfo4Phase = (int) param ("lfo4Sync") == 0 ? (double) rng.nextFloat() : 0.0;
+        // LFO des oscillateurs A, B, C : même règle, avec leur propre hasard (modRng)
+        {
+            static const char* oSync[3] = { "lfoASync", "lfoBSync", "lfoCSync" };
+            for (size_t o = 0; o < 3; ++o)
+            {
+                oLfoPhase[o] = (int) param (oSync[o]) == 0 ? (double) modRng.nextFloat() : 0.0;
+                oRndCur[o]  = modRng.nextFloat() * 2.0f - 1.0f;
+                oRndNext[o] = modRng.nextFloat() * 2.0f - 1.0f;
+            }
+        }
         // tolerances de la voix : jamais deux voix identiques
         tolPitch = (rng.nextFloat() * 2.0f - 1.0f) * 0.04f * ms::lifeScale;       // +-4 cents
         tolCut   = (rng.nextFloat() * 2.0f - 1.0f) * 0.15f * ms::lifeScale;       // +-0,15 octave
@@ -1174,6 +1312,123 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
     const float  drawSmooth = param ("dwSmooth");
     const std::array<float, 4> macros { param ("macro1"), param ("macro2"), param ("macro3"), param ("macro4") };
 
+    // --- Modulation propre à chaque oscillateur (vue MOD des blocs A, B, C) : un LFO et une courbe, deux cibles chacun.
+    //     Cibles : 1 POSITION, 2 MORPH, 3 WARP, 4 NIVEAU, 5 HAUTEUR (+-12 demi-tons à 100 %). Un module dont les quantités
+    //     sont à zéro et qui n'est pas utilisé dans la matrice n'est pas calculé du tout (les anciens sons restent identiques).
+    struct OscModCfg
+    {
+        bool lOn = false, cOn = false;
+        int lShape = 0, cMode = 0;
+        double lInc = 0.0, cInc = 0.0;
+        std::array<int, 2> lDst {}, cDst {};
+        std::array<float, 2> lAmt {}, cAmt {};
+    };
+    std::array<OscModCfg, 3> om {};
+    bool oscPitchMod = false;
+    {
+        static const char* lSh[3]  = { "lfoAShape", "lfoBShape", "lfoCShape" };
+        static const char* lRt[3]  = { "lfoARate", "lfoBRate", "lfoCRate" };
+        static const char* lSy[3]  = { "lfoASync", "lfoBSync", "lfoCSync" };
+        static const char* lD1[3]  = { "lfoADst1", "lfoBDst1", "lfoCDst1" };
+        static const char* lA1[3]  = { "lfoAAmt1", "lfoBAmt1", "lfoCAmt1" };
+        static const char* lD2[3]  = { "lfoADst2", "lfoBDst2", "lfoCDst2" };
+        static const char* lA2[3]  = { "lfoAAmt2", "lfoBAmt2", "lfoCAmt2" };
+        static const char* cSy[3]  = { "cvASync", "cvBSync", "cvCSync" };
+        static const char* cTm[3]  = { "cvATime", "cvBTime", "cvCTime" };
+        static const char* cMd[3]  = { "cvAMode", "cvBMode", "cvCMode" };
+        static const char* cD1[3]  = { "cvADst1", "cvBDst1", "cvCDst1" };
+        static const char* cA1[3]  = { "cvAAmt1", "cvBAmt1", "cvCAmt1" };
+        static const char* cD2[3]  = { "cvADst2", "cvBDst2", "cvCDst2" };
+        static const char* cA2[3]  = { "cvAAmt2", "cvBAmt2", "cvCAmt2" };
+        std::array<bool, 25> srcInMatrix {};
+        for (int s = 0; s < numSlots; ++s)
+            srcInMatrix[(size_t) juce::jlimit (0, 24, slots[(size_t) s].src)] = true;
+
+        for (size_t o = 0; o < 3; ++o)
+        {
+            auto& c = om[o];
+            c.lDst = { (int) param (lD1[o]), (int) param (lD2[o]) };
+            c.lAmt = { param (lA1[o]), param (lA2[o]) };
+            c.cDst = { (int) param (cD1[o]), (int) param (cD2[o]) };
+            c.cAmt = { param (cA1[o]), param (cA2[o]) };
+            for (size_t k = 0; k < 2; ++k)
+            {
+                if (c.lDst[k] <= 0 || c.lAmt[k] == 0.0f) { c.lDst[k] = 0; c.lAmt[k] = 0.0f; }
+                if (c.cDst[k] <= 0 || c.cAmt[k] == 0.0f) { c.cDst[k] = 0; c.cAmt[k] = 0.0f; }
+                if (c.lDst[k] == 5 || c.cDst[k] == 5) oscPitchMod = true;
+            }
+            c.lOn = c.lDst[0] > 0 || c.lDst[1] > 0 || srcInMatrix[19 + o];
+            c.cOn = c.cDst[0] > 0 || c.cDst[1] > 0 || srcInMatrix[22 + o];
+            if (c.lOn)
+            {
+                c.lShape = (int) param (lSh[o]);
+                c.lInc = lfoIncrement (param (lRt[o]), (int) param (lSy[o]));
+            }
+            if (c.cOn)
+            {
+                c.cMode = (int) param (cMd[o]);
+                const int sy = (int) param (cSy[o]);
+                c.cInc = sy > 0 ? (bpm / 60.0) / MonSyntheProcessor::lfoBeatsPerCycle (sy) / sr
+                                : 1.0 / (juce::jmax (0.01, (double) param (cTm[o])) * sr);
+                curves.read ((int) o, cvSnap[o]);
+            }
+        }
+        if (! oscPitchMod)
+            oscSemi = { 0.0f, 0.0f, 0.0f };
+    }
+
+    // LFO d'un oscillateur : mêmes formes que les 4 LFO, hasard propre (modRng)
+    auto oscLfoAt = [&] (size_t o, int shape, double inc) -> float
+    {
+        double& phase = oLfoPhase[o];
+        float v;
+        switch (shape)
+        {
+            case 4:  v = (float) (1.0 - 2.0 * phase); break;
+            case 5:  v = oRndCur[o]; break;
+            case 6:
+            {
+                const float t = (float) phase;
+                v = oRndCur[o] + (oRndNext[o] - oRndCur[o]) * (t * t * (3.0f - 2.0f * t));
+                break;
+            }
+            default: v = lfoValue (shape, phase); break;
+        }
+        phase += inc;
+        if (phase >= 1.0)
+        {
+            phase -= std::floor (phase);
+            oRndCur[o] = oRndNext[o];
+            oRndNext[o] = modRng.nextFloat() * 2.0f - 1.0f;
+        }
+        return v;
+    };
+
+    // Courbe d'un oscillateur : 0 BOUCLE, 1 UNE FOIS (reste sur le dernier point), 2 ALLER-RETOUR
+    auto curveAt = [&] (size_t o, int mode, double inc) -> float
+    {
+        double& ph = cvPhase[o];
+        float x;
+        if (mode == 1)
+        {
+            x = (float) juce::jmin (1.0, ph);
+            if (ph < 1.0) ph += inc;
+        }
+        else if (mode == 2)
+        {
+            if (ph >= 2.0) ph -= 2.0 * std::floor (ph * 0.5);
+            x = (float) (ph < 1.0 ? ph : 2.0 - ph);
+            ph += inc;
+        }
+        else
+        {
+            if (ph >= 1.0) ph -= std::floor (ph);
+            x = (float) ph;
+            ph += inc;
+        }
+        return cvSnap[o].valueAt (x);
+    };
+
     // --- Tables
     const int tabA = (int) param ("tableA");
     const int tabB = (int) param ("tableB");
@@ -1288,9 +1543,15 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
 
         const double note  = currentNote + (double) (bendNorm * bendRange) + (double) modPitch;
         const double freqBase = 440.0 * std::pow (2.0, (note - 69.0) / 12.0);
-        const double freq  = freqBase * factorA;
-        const double freqB = freqBase * factorB;
-        const double freqC = freqBase * factorC;
+        double freq  = freqBase * factorA;
+        double freqB = freqBase * factorB;
+        double freqC = freqBase * factorC;
+        if (oscPitchMod)             // hauteur propre à chaque oscillateur (vue MOD)
+        {
+            if (oscSemi[0] != 0.0f) freq  *= std::exp2 ((double) oscSemi[0] / 12.0);
+            if (oscSemi[1] != 0.0f) freqB *= std::exp2 ((double) oscSemi[1] / 12.0);
+            if (oscSemi[2] != 0.0f) freqC *= std::exp2 ((double) oscSemi[2] / 12.0);
+        }
 
         baseFreqNow = freqBase;
         keyOct = (float) ((currentNote - 60.0) / 12.0);
@@ -1358,7 +1619,7 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
 
     const float envSm = 1.0f - std::exp (-1.0f / (0.002f * (float) sr));
     const float finA  = 1.0f - std::exp (-(float) ms::twoPi * 6500.0f / (float) sr);
-    const int pitchStep = (std::abs (pitchAmt) > 0.01f || pitchModulated) ? 8 : 32;     // mise à jour plus fine pour une chute de hauteur rapide
+    const int pitchStep = (std::abs (pitchAmt) > 0.01f || pitchModulated || oscPitchMod) ? 8 : 32;     // mise à jour plus fine pour une chute de hauteur rapide
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -1400,19 +1661,57 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
         }
 
         seqModSm += 0.004f * (seqMod.load() - seqModSm);     // lissage ~5 ms : les marches de la voie MOD ne claquent pas
-        std::array<float, 19> src {};
+
+        // Modules des oscillateurs : LFO (-1..1) et courbe (0..1)
+        std::array<float, 3> oLfo {}, oCv {};
+        for (size_t o = 0; o < 3; ++o)
+        {
+            if (om[o].lOn) oLfo[o] = oscLfoAt (o, om[o].lShape, om[o].lInc);
+            if (om[o].cOn) oCv[o]  = curveAt (o, om[o].cMode, om[o].cInc);
+        }
+
+        std::array<float, 25> src {};
         src[1] = lfo;  src[2] = mEnv;  src[3] = fEnv;  src[4] = velocity;
         src[5] = keyNorm;  src[6] = wheel;  src[7] = noteRandom;
         src[8] = lfo2;
         src[9] = macros[0];  src[10] = macros[1];  src[11] = macros[2];  src[12] = macros[3];
         src[13] = pitchEnvVal;
         src[14] = lfo3;  src[15] = lfo4;  src[16] = drawVal;  src[17] = pressure.load();  src[18] = seqModSm;
+        src[19] = oLfo[0];  src[20] = oLfo[1];  src[21] = oLfo[2];
+        src[22] = oCv[0];   src[23] = oCv[1];   src[24] = oCv[2];
 
         std::array<float, 32> tgt {};
         for (int s = 0; s < numSlots; ++s)
         {
             const auto& sl = slots[(size_t) s];
             tgt[(size_t) sl.dst] += sl.amt * shapeCurve (sl.crv, src[(size_t) sl.src]);
+        }
+
+        // Branchements directs des modules d'oscillateur : on réutilise les cibles de la matrice de chaque oscillateur
+        {
+            static const int tgtOf[3][4] = { { 1, 26, 14, 25 }, { 2, 27, 15, 7 }, { 28, 29, 31, 30 } };   // position, morph, warp, niveau
+            std::array<float, 3> semNow {};
+            for (size_t o = 0; o < 3; ++o)
+            {
+                const auto& c = om[o];
+                for (size_t k = 0; k < 2; ++k)
+                {
+                    if (c.lDst[k] > 0)
+                    {
+                        const float v = c.lAmt[k] * oLfo[o];
+                        if (c.lDst[k] == 5) semNow[o] += v * 12.0f;
+                        else tgt[(size_t) tgtOf[o][juce::jlimit (0, 3, c.lDst[k] - 1)]] += v;
+                    }
+                    if (c.cDst[k] > 0)
+                    {
+                        const float v = c.cAmt[k] * oCv[o];
+                        if (c.cDst[k] == 5) semNow[o] += v * 12.0f;
+                        else tgt[(size_t) tgtOf[o][juce::jlimit (0, 3, c.cDst[k] - 1)]] += v;
+                    }
+                }
+            }
+            if (oscPitchMod && (i % pitchStep) == 0)
+                oscSemi = semNow;
         }
 
         if (! lfoRateRouted)
@@ -2253,6 +2552,26 @@ juce::AudioProcessorValueTreeState::ParameterLayout MonSyntheProcessor::createLa
     addFloat  ("seqGate",  "Seq Gate", NormalisableRange<float> (0.05f, 1.0f), 0.5f);
     addFloat  ("seqTempo", "Seq Tempo (libre)", NormalisableRange<float> (40.0f, 240.0f, 1.0f), 120.0f);
 
+    // Modulation propre à chaque oscillateur (vue MOD des blocs A, B, C), ajoutée en 0.6.0 : tout est éteint par défaut
+    for (const char* o : { "A", "B", "C" })
+    {
+        const String L = String ("lfo") + o, C = String ("cv") + o, O = String ("Osc ") + o;
+        addChoice ((L + "Shape").toRawUTF8(), (O + " LFO Forme").toRawUTF8(), lfoShapeNames(), 0);
+        addFloat  ((L + "Rate").toRawUTF8(),  (O + " LFO Vitesse (Hz)").toRawUTF8(), NormalisableRange<float> (0.05f, 20.0f, 0.0f, 0.4f), 1.0f);
+        addChoice ((L + "Sync").toRawUTF8(),  (O + " LFO Sync").toRawUTF8(), lfoSyncNames(), 0);
+        addChoice ((L + "Dst1").toRawUTF8(),  (O + " LFO Cible 1").toRawUTF8(), oscModTargetNames(), 0);
+        addFloat  ((L + "Amt1").toRawUTF8(),  (O + " LFO Quantite 1").toRawUTF8(), NormalisableRange<float> (-1.0f, 1.0f), 0.0f);
+        addChoice ((L + "Dst2").toRawUTF8(),  (O + " LFO Cible 2").toRawUTF8(), oscModTargetNames(), 0);
+        addFloat  ((L + "Amt2").toRawUTF8(),  (O + " LFO Quantite 2").toRawUTF8(), NormalisableRange<float> (-1.0f, 1.0f), 0.0f);
+        addChoice ((C + "Sync").toRawUTF8(),  (O + " Courbe Duree").toRawUTF8(), lfoSyncNames(), 3);
+        addFloat  ((C + "Time").toRawUTF8(),  (O + " Courbe Duree libre (s)").toRawUTF8(), NormalisableRange<float> (0.05f, 16.0f, 0.0f, 0.35f), 1.0f);
+        addChoice ((C + "Mode").toRawUTF8(),  (O + " Courbe Mode").toRawUTF8(), curveModeNames(), 0);
+        addChoice ((C + "Dst1").toRawUTF8(),  (O + " Courbe Cible 1").toRawUTF8(), oscModTargetNames(), 0);
+        addFloat  ((C + "Amt1").toRawUTF8(),  (O + " Courbe Quantite 1").toRawUTF8(), NormalisableRange<float> (-1.0f, 1.0f), 0.0f);
+        addChoice ((C + "Dst2").toRawUTF8(),  (O + " Courbe Cible 2").toRawUTF8(), oscModTargetNames(), 0);
+        addFloat  ((C + "Amt2").toRawUTF8(),  (O + " Courbe Quantite 2").toRawUTF8(), NormalisableRange<float> (-1.0f, 1.0f), 0.0f);
+    }
+
     return { p.begin(), p.end() };
 }
 
@@ -2293,7 +2612,7 @@ MonSyntheProcessor::MonSyntheProcessor()
 
     synth.addSound (new SynthSound());
     for (int i = 0; i < 16; ++i)              // 16 voix de polyphonie (les queues longues des nappes en consomment beaucoup)
-        synth.addVoice (new SynthVoice (apvts, bank, modWheel, pressure, seqMod, hostBpm));
+        synth.addVoice (new SynthVoice (apvts, bank, modWheel, pressure, seqMod, hostBpm, modCurves));
 }
 
 void MonSyntheProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -2977,6 +3296,8 @@ juce::ValueTree MonSyntheProcessor::makeState()
     auto state = apvts.copyState();
     state.removeChild (state.getChildWithName ("SEQ"), nullptr);
     state.appendChild (sequencer.toValueTree(), nullptr);
+    state.removeChild (state.getChildWithName ("CURVES"), nullptr);
+    state.appendChild (modCurves.toValueTree(), nullptr);
     return state;
 }
 
@@ -2992,6 +3313,14 @@ void MonSyntheProcessor::applyState (const juce::ValueTree& tree)
     {
         sequencer.fromValueTree (seq);
         copy.removeChild (seq, nullptr);
+    }
+
+    // Courbes des oscillateurs (absentes des presets et projets d'avant la 0.6.0 : courbes par défaut)
+    {
+        const auto cv = copy.getChildWithName ("CURVES");
+        modCurves.fromValueTree (cv);
+        if (cv.isValid())
+            copy.removeChild (cv, nullptr);
     }
 
     // Chemins des wavetables importées, mémorisés dans le preset ou le projet
@@ -3363,7 +3692,18 @@ juce::StringArray MonSyntheProcessor::lfoSyncNames()
 juce::StringArray MonSyntheProcessor::modSourceNames()
 {
     return { "---", "LFO", "ENV MOD", "ENV FILTRE", "VELOCITE", "NOTE", "MOLETTE", "ALEA",
-             "LFO 2", "MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4", "ENV PITCH", "LFO 3", "LFO 4", "DESSIN", "AFTERTOUCH", "SEQ" };
+             "LFO 2", "MACRO 1", "MACRO 2", "MACRO 3", "MACRO 4", "ENV PITCH", "LFO 3", "LFO 4", "DESSIN", "AFTERTOUCH", "SEQ",
+             "LFO A", "LFO B", "LFO C", "COURBE A", "COURBE B", "COURBE C" };     // 19-24 : modules des oscillateurs (0.6.0, ajoutés à la fin)
+}
+
+juce::StringArray MonSyntheProcessor::oscModTargetNames()
+{
+    return { "---", "POSITION", "MORPH", "WARP", "NIVEAU", "HAUTEUR" };
+}
+
+juce::StringArray MonSyntheProcessor::curveModeNames()
+{
+    return { "BOUCLE", "UNE FOIS", "ALLER-RETOUR" };
 }
 
 juce::StringArray MonSyntheProcessor::modTargetNames()
@@ -3452,6 +3792,18 @@ void MonSyntheProcessor::loadFactoryPreset (int index)
     for (const auto& kv : presets[(size_t) index].values)
         if (auto* rp = apvts.getParameter (kv.first))
             rp->setValueNotifyingHost (rp->convertTo0to1 (kv.second));
+
+    // 3) courbes des oscillateurs : celles du preset, sinon les courbes par défaut
+    modCurves.setAllDefault();
+    if (const char* cvText = presets[(size_t) index].curves)
+        for (const auto& part : juce::StringArray::fromTokens (cvText, "|", ""))
+        {
+            const auto name = part.upToFirstOccurrenceOf ("=", false, false).trim();
+            const int c = name == "A" ? 0 : name == "B" ? 1 : name == "C" ? 2 : -1;
+            const auto pts = ModCurves::decode (part.fromFirstOccurrenceOf ("=", false, false));
+            if (c >= 0 && pts.size() >= 2)
+                modCurves.setPoints (c, pts);
+        }
 
     presetLoading = false;
 }
