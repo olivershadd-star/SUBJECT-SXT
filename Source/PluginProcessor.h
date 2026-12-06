@@ -344,7 +344,7 @@ public:
 
     SynthVoice (juce::AudioProcessorValueTreeState& state, const WavetableBank& wavetables,
                 std::atomic<float>& modWheelRef, std::atomic<float>& pressureRef, std::atomic<float>& seqModRef, std::atomic<double>& bpmRef,
-                const ModCurves& curvesRef);
+                const ModCurves& curvesRef, std::atomic<double>& blockBeatRef);
 
     void prepare (double sampleRate, int blockSize);
 
@@ -653,11 +653,16 @@ private:
     // Modulation propre à chaque oscillateur (vue MOD des blocs A, B, C) : un LFO et une courbe, deux cibles chacun.
     // Tout a son propre générateur de hasard : le hasard des anciens sons (rng) n'est jamais consommé par ces modules.
     const ModCurves& curves;
+    std::atomic<double>& blockBeat;           // position en temps au début du bloc (hôte en lecture, sinon horloge interne)
     juce::Random modRng;
     std::array<double, 3> oLfoPhase {}, cvPhase {};
     std::array<float, 3> oRndCur {}, oRndNext {};
     std::array<float, 3> oscSemi {};          // hauteur de chaque oscillateur (demi-tons), fournie par sa modulation
     std::array<ModCurves::Snap, 3> cvSnap {};
+    // calcul allégé : chaque module est évalué tous les 8 échantillons, puis interpolé (même son, 8 fois moins de calcul)
+    std::array<float, 3> oLfoPrev {}, oLfoNext {}, oCvPrev {}, oCvNext {};
+    int oCount = 0;
+    bool oFresh = true;
 
     Decim oscDec;
     std::array<float, 16> oDlyL {}, oDlyR {};   // retard du signal des oscillateurs quand le suréchantillonnage est inutile
@@ -746,6 +751,9 @@ public:
     static juce::String getFactoryPresetName (int index);
     static juce::String getFactoryPresetCategory (int index);
     void loadFactoryPreset (int index);
+    // Preset affiché en haut : celui qui est réellement chargé (mémorisé dans le projet, relu à la réouverture)
+    int getFactoryIndex() const noexcept { return factoryIndex.load(); }       // -1 : preset perso
+    juce::String getPresetDisplayName() const { const juce::ScopedLock sl (nameLock); return presetName; }
     void mutateSound (float amount);          // varie le son courant de façon musicale (amount : 0,15 douce, 0,5 forte)
 
     // Listes de la matrice de modulation
@@ -787,6 +795,12 @@ private:
     double dlWob = 0.0;                      // ondulation lente du delay
     std::atomic<double> hostBpm { 120.0 };   // tempo de l'hôte, lu par les voix (LFO synchronisés)
     std::atomic<double> hostPpq { 0.0 };     // position de lecture de l'hôte, en temps
+    std::atomic<double> blockBeat { 0.0 };   // position en temps du bloc en cours, lue par les voix (courbes SUR LA MESURE)
+    double modFreeBeat = 0.0;                // horloge interne quand l'hôte ne joue pas
+    std::atomic<int> factoryIndex { 0 };
+    juce::String presetName { "Init" };
+    juce::CriticalSection nameLock;
+    void setPresetName (const juce::String& n, int factory) { { const juce::ScopedLock sl (nameLock); presetName = n; } factoryIndex = factory; }
     std::atomic<bool> hostPlaying { false };
     std::atomic<int> activeVoiceMask { 0 };  // voix en cours de jeu (un bit par voix)
     std::atomic<float> themeHue { 0.52f };   // couleur centrale de l'interface

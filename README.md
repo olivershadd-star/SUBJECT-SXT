@@ -98,6 +98,7 @@ Dans le menu des tables, **MES FICHIERS** te laisse charger un fichier audio (.w
 
 | Version | Ce qui change |
 |---|---|
+| **0.6.1** | Le nom du preset en haut est enfin le bon (aussi à la réouverture d'un projet). **MES PRESETS** dans le menu des presets : enregistrer et rouvrir tes sons. Bouton **VARIER** (variation douce, Maj + clic = forte). Courbe en mode **SUR LA MESURE** (calée sur le morceau). Copier / coller une courbe. Les modules de la vue MOD coûtent moins de processeur. Un preset ou un projet d'une version plus ancienne (ou de MS1) ne garde plus des réglages du son précédent. Les 51 anciens presets sortent toujours exactement les mêmes échantillons. |
 | **0.6.0** | **Vue MOD** sur chaque oscillateur : un LFO et une **courbe à points** dessinée à la souris (l'automation qui se rejoue à chaque note), deux cibles chacun (POSITION, MORPH, WARP, NIVEAU, HAUTEUR). 6 nouvelles sources dans la matrice (LFO A/B/C, COURBE A/B/C). 6 presets dans la nouvelle catégorie **MOUVANT**. Les 51 anciens presets sortent exactement les mêmes échantillons qu'en 0.5.1. |
 | **0.5.1** | Le projet s'appelle désormais **MS2** (ancien nom : MS0). Même son et mêmes réglages que la 0.5.0. |
 | **0.5.0** | **Oscillateur C** et potard **MORPH** (3 tables par oscillateur). Fenêtre plus large. 6 nouvelles cibles de modulation : MORPH A / B / C, POSITION C, NIVEAU C, WARP C. Les 51 presets d'usine sortent exactement les mêmes échantillons qu'avant (vérifié échantillon par échantillon). |

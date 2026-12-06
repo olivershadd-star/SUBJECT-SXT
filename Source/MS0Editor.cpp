@@ -682,9 +682,26 @@ struct CurveView : public juce::Component
                                 "Marches (4)", "Marches (8)", "Pompe (4 coups)", "Hasard", "Plat (milieu)" };
         for (int i = 0; i < 10; ++i)
             m.addItem (1 + i, names[i]);
+        m.addSeparator();
+        m.addItem (101, "Copier cette courbe");
+        m.addItem (102, "Coller", ! clipboard().empty());
+        for (int o = 0; o < 3; ++o)
+            if (o != osc)
+                m.addItem (110 + o, "Copier vers la courbe " + juce::String::charToString ("ABC"[o]));
         juce::Component::SafePointer<CurveView> safe (this);
-        m.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r) { if (safe != nullptr && r > 0) safe->setShape (r - 1); });
+        m.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r)
+        {
+            if (safe == nullptr || r <= 0) return;
+            auto& pc = safe->proc.modCurves;
+            if (r == 101)      clipboard() = pc.getPoints (safe->osc);
+            else if (r == 102) { if (! clipboard().empty()) pc.setPoints (safe->osc, clipboard()); }
+            else if (r >= 110) pc.setPoints (r - 110, pc.getPoints (safe->osc));
+            else               safe->setShape (r - 1);
+            if (auto* parent = safe->getParentComponent()) parent->repaint();
+        });
     }
+
+    static std::vector<ModCurves::Point>& clipboard() { static std::vector<ModCurves::Point> c; return c; }
 
     void setShape (int kind)
     {
@@ -1212,6 +1229,8 @@ struct MS0Editor::Content : public juce::Component
         for (int i = 0; i < 3; ++i)
             button (sz[i], 1350 + i * 28, 13, 26, 24, [this, i] { if (onSize) onSize (i == 0 ? 0.65f : i == 1 ? 0.85f : 1.0f); });
         combo ("quality", 1440, 13, 112);
+        auto* mb = button ("VARIER", 1000, 12, 76, 26, {});
+        mb->onClick = [this] { mutate (juce::ModifierKeys::currentModifiers.isShiftDown()); };     // clic = douce, Maj + clic = forte
         kbBtn = button ("CLAVIER", 918, 12, 76, 26, [this] { kbOn = ! kbOn; kbBtn->setToggleState (kbOn, juce::dontSendNotification); if (onKeyboard) onKeyboard (kbOn); });
     }
 
@@ -1523,13 +1542,57 @@ struct MS0Editor::Content : public juce::Component
     {
         const int n = MonSyntheProcessor::getNumFactoryPresets();
         if (n <= 0) return;
-        presetIdx = (presetIdx + d + n) % n;
+        const int cur = proc.getFactoryIndex();
+        presetIdx = cur < 0 ? (d > 0 ? 0 : n - 1) : (cur + d + n) % n;
         proc.loadFactoryPreset (presetIdx);
         refreshTexts();
     }
+
+    // Mutation : varie le son courant (clic = douce, Maj + clic = forte)
+    void mutate (bool strong)
+    {
+        proc.mutateSound (strong ? 0.5f : 0.15f);
+        flashMessage (strong ? "VARIATION FORTE" : "VARIATION DOUCE", true);
+        refreshTexts();
+    }
+
+    void savePresetDialog()
+    {
+        auto* w = new juce::AlertWindow ("Enregistrer le son", "Nom du preset :", juce::MessageBoxIconType::NoIcon);
+        w->addTextEditor ("name", proc.getFactoryIndex() < 0 ? proc.getPresetDisplayName() : proc.getPresetDisplayName() + " perso");
+        w->addButton ("ENREGISTRER", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        w->addButton ("ANNULER", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        juce::Component::SafePointer<Content> safe (this);
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int r)
+        {
+            if (safe != nullptr && r == 1)
+            {
+                const auto name = w->getTextEditorContents ("name").trim();
+                if (safe->proc.savePreset (name))
+                    safe->flashMessage ("PRESET ENREGISTRE : " + name, true);
+                else
+                    safe->flashMessage ("ENREGISTREMENT IMPOSSIBLE");
+                safe->refreshTexts();
+            }
+        }), true);
+    }
+
     void presetMenu()
     {
         juce::PopupMenu menu;
+        {
+            juce::PopupMenu mine;
+            const auto names = proc.getPresetNames();
+            for (int i = 0; i < names.size(); ++i)
+                mine.addItem (20001 + i, names[i], true, proc.getFactoryIndex() < 0 && names[i] == proc.getPresetDisplayName());
+            if (names.isEmpty())
+                mine.addItem (19999, "(aucun pour l'instant)", false);
+            mine.addSeparator();
+            mine.addItem (19001, "Enregistrer le son actuel...");
+            mine.addItem (19002, "Ouvrir le dossier des presets");
+            menu.addSubMenu ("MES PRESETS", mine);
+            menu.addSeparator();
+        }
         juce::StringArray cats;
         for (int i = 0; i < MonSyntheProcessor::getNumFactoryPresets(); ++i)
             cats.addIfNotAlreadyThere (MonSyntheProcessor::getFactoryPresetCategory (i));
@@ -1538,13 +1601,24 @@ struct MS0Editor::Content : public juce::Component
             juce::PopupMenu sub;
             for (int i = 0; i < MonSyntheProcessor::getNumFactoryPresets(); ++i)
                 if (MonSyntheProcessor::getFactoryPresetCategory (i) == c)
-                    sub.addItem (1 + i, MonSyntheProcessor::getFactoryPresetName (i), true, i == presetIdx);
+                    sub.addItem (1 + i, MonSyntheProcessor::getFactoryPresetName (i), true, i == proc.getFactoryIndex());
             menu.addSubMenu (c, sub);
         }
         juce::Component::SafePointer<Content> safe (this);
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetBtn), [safe] (int r)
         {
-            if (safe != nullptr && r > 0) { safe->presetIdx = r - 1; safe->proc.loadFactoryPreset (r - 1); safe->refreshTexts(); }
+            if (safe == nullptr || r <= 0) return;
+            if (r == 19001) { safe->savePresetDialog(); return; }
+            if (r == 19002) { auto dir = MonSyntheProcessor::getPresetDirectory(); dir.createDirectory(); dir.startAsProcess(); return; }
+            if (r > 20000)
+            {
+                const auto names = safe->proc.getPresetNames();
+                if (juce::isPositiveAndBelow (r - 20001, names.size()) && ! safe->proc.loadPreset (names[r - 20001]))
+                    safe->flashMessage ("PRESET ILLISIBLE : " + names[r - 20001]);
+                safe->refreshTexts();
+                return;
+            }
+            safe->presetIdx = r - 1; safe->proc.loadFactoryPreset (r - 1); safe->refreshTexts();
         });
     }
 
@@ -1596,8 +1670,8 @@ struct MS0Editor::Content : public juce::Component
             if (modTabBtn[4] != nullptr)
                 modTabBtn[4]->setButtonText ("ROUTES " + juce::String (usedRoutes()) + "/" + juce::String (numSlots));
         }
-        const int n = MonSyntheProcessor::getNumFactoryPresets();
-        presetBtn->setButtonText (n > 0 ? MonSyntheProcessor::getFactoryPresetName (juce::jlimit (0, n - 1, presetIdx)) : juce::String ("---"));
+        presetIdx = juce::jmax (0, proc.getFactoryIndex());
+        presetBtn->setButtonText (proc.getPresetDisplayName());      // le preset réellement chargé (relu à la réouverture du projet)
         repaint();
     }
 
@@ -1869,6 +1943,14 @@ void MS0Editor::filesDropped (const juce::StringArray& files, int x, int)
 
 void MS0Editor::timerCallback()
 {
+    switch (proc.navAction.exchange (0))        // boutons du contrôleur (Maschine+) : presets et variations
+    {
+        case 1: content->stepPreset (-1); break;
+        case 2: content->stepPreset (+1); break;
+        case 3: content->mutate (false); break;
+        case 4: content->mutate (true); break;
+        default: break;
+    }
     content->refreshTexts();
 }
 

@@ -37,7 +37,8 @@ Le son circule ainsi : **Oscillateurs A + B + C + bruit + sub → Filtres → In
 
 | Élément | Rôle |
 |---|---|
-| `<` `>` et nom du preset | Preset précédent / suivant. Clic sur le nom : menu par catégories. |
+| `<` `>` et nom du preset | Preset précédent / suivant. Clic sur le nom : menu par catégories, et **MES PRESETS** : tes sons enregistrés, **Enregistrer le son actuel…** et **Ouvrir le dossier des presets**. Le nom affiché est celui du son réellement chargé, y compris quand tu rouvres un projet Ableton. |
+| **VARIER** | Fait varier le son en cours, de façon musicale : **clic** = doucement, **Maj + clic** = fortement. Les modules de la vue MOD varient aussi (et parfois, un LFO ou une COURBE de A se branche tout seul). Si le résultat te plaît, enregistre-le (MES PRESETS). |
 | **CLAVIER** | Affiche ou cache le clavier à l'écran (affiché d'office dans l'application autonome). |
 | **VOLUME** | Volume général. |
 | **P / M / G** | Taille de la fenêtre : petite, moyenne, grande (mémorisée). On peut aussi tirer le coin de la fenêtre. La fenêtre est plus large depuis la 0.5 (1560 × 780 en grande) pour loger l'oscillateur C ; si ton écran est petit, reste en P ou M. |
@@ -114,9 +115,9 @@ Les quantités vont de −100 % à +100 %. En négatif, la modulation part dans 
 - **Double-clic sur un point** : l'enlève.
 - **La petite poignée ronde au milieu de chaque segment** : tire-la vers le haut ou le bas pour **courber** le segment (attaque rapide, chute douce…). Double-clic dessus : le segment redevient droit.
 - **Maj enfoncé** en glissant : les points s'aimantent sur la grille (16 cases en largeur).
-- **Clic droit** : des formes toutes prêtes (rampes, triangle, chute, marches, pompe en 4 coups, hasard…).
+- **Clic droit** : des formes toutes prêtes (rampes, triangle, chute, marches, pompe en 4 coups, hasard…), et **Copier cette courbe**, **Coller**, **Copier vers la courbe A / B / C**.
 - **DUREE** : la durée d'un passage, calée sur le tempo (de 4 mesures à 1/32), ou **LIBRE** : la barre DUREE règle alors les secondes.
-- **MODE** : **BOUCLE** (recommence sans fin), **UNE FOIS** (joue une fois au début de la note puis reste sur le dernier point : une enveloppe à ta forme), **ALLER-RETOUR** (avance puis revient).
+- **MODE** : **BOUCLE** (recommence sans fin), **UNE FOIS** (joue une fois au début de la note puis reste sur le dernier point : une enveloppe à ta forme), **ALLER-RETOUR** (avance puis revient), **SUR LA MESURE** (la courbe suit la position du morceau dans Ableton au lieu de repartir à chaque note : une pompe en 1 MES tombe toujours sur les temps, quelle que soit la note jouée ; quand Ableton est à l'arrêt, une horloge interne prend le relais).
 - La courbe va de 0 (en bas) à 1 (en haut) : elle **ajoute** à la valeur du potard, elle ne la remplace pas. Avec une quantité négative, elle retranche.
 - Le point blanc qui parcourt la courbe montre la vitesse. Chaque note, elle, repart du début de la courbe.
 

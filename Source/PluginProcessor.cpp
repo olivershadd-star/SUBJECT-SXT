@@ -887,8 +887,9 @@ void ModCurves::fromValueTree (const juce::ValueTree& t)
 
 SynthVoice::SynthVoice (juce::AudioProcessorValueTreeState& state, const WavetableBank& wavetables,
                         std::atomic<float>& modWheelRef, std::atomic<float>& pressureRef, std::atomic<float>& seqModRef, std::atomic<double>& bpmRef,
-                        const ModCurves& curvesRef)
-    : apvts (state), bank (wavetables), modWheel (modWheelRef), pressure (pressureRef), seqMod (seqModRef), hostBpm (bpmRef), curves (curvesRef)
+                        const ModCurves& curvesRef, std::atomic<double>& blockBeatRef)
+    : apvts (state), bank (wavetables), modWheel (modWheelRef), pressure (pressureRef), seqMod (seqModRef), hostBpm (bpmRef), curves (curvesRef),
+      blockBeat (blockBeatRef)
 {
     for (int s = 0; s < numMixSlots; ++s)
     {
@@ -1034,6 +1035,8 @@ void SynthVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, in
     pitchEnvVal = 1.0f;
     noiseEnvVal = 1.0f;
     cvPhase = { 0.0, 0.0, 0.0 };           // les courbes des oscillateurs repartent du début à chaque note
+    oCount = 0;
+    oFresh = true;
     excEnv = 1.0f;
     tbEnv = 1.0f;
     noteSamples = 0.0;
@@ -1370,12 +1373,19 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
                 const int sy = (int) param (cSy[o]);
                 c.cInc = sy > 0 ? (bpm / 60.0) / MonSyntheProcessor::lfoBeatsPerCycle (sy) / sr
                                 : 1.0 / (juce::jmax (0.01, (double) param (cTm[o])) * sr);
+                if (c.cMode == 3)          // SUR LA MESURE : la courbe suit la position du morceau, pas le début de la note
+                {
+                    const double beats = sy > 0 ? MonSyntheProcessor::lfoBeatsPerCycle (sy) : juce::jmax (0.01, (double) param (cTm[o])) * bpm / 60.0;
+                    const double b = (blockBeat.load() + (double) startSample / sr * bpm / 60.0) / beats;
+                    cvPhase[o] = b - std::floor (b);
+                }
                 curves.read ((int) o, cvSnap[o]);
             }
         }
         if (! oscPitchMod)
             oscSemi = { 0.0f, 0.0f, 0.0f };
     }
+    const bool anyOscMod = om[0].lOn || om[0].cOn || om[1].lOn || om[1].cOn || om[2].lOn || om[2].cOn;
 
     // LFO d'un oscillateur : mêmes formes que les 4 LFO, hasard propre (modRng)
     auto oscLfoAt = [&] (size_t o, int shape, double inc) -> float
@@ -1664,10 +1674,34 @@ void SynthVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSam
 
         // Modules des oscillateurs : LFO (-1..1) et courbe (0..1)
         std::array<float, 3> oLfo {}, oCv {};
-        for (size_t o = 0; o < 3; ++o)
+        if (anyOscMod)
         {
-            if (om[o].lOn) oLfo[o] = oscLfoAt (o, om[o].lShape, om[o].lInc);
-            if (om[o].cOn) oCv[o]  = curveAt (o, om[o].cMode, om[o].cInc);
+            if (oCount == 0)           // tous les 8 échantillons : nouvelle valeur cible, puis interpolation linéaire
+            {
+                for (size_t o = 0; o < 3; ++o)
+                {
+                    if (om[o].lOn)
+                    {
+                        const float v = oscLfoAt (o, om[o].lShape, om[o].lInc * 8.0);
+                        oLfoPrev[o] = oFresh ? v : oLfoNext[o];
+                        oLfoNext[o] = v;
+                    }
+                    if (om[o].cOn)
+                    {
+                        const float v = curveAt (o, om[o].cMode, om[o].cInc * 8.0);
+                        oCvPrev[o] = oFresh ? v : oCvNext[o];
+                        oCvNext[o] = v;
+                    }
+                }
+                oFresh = false;
+            }
+            const float fr = (float) oCount * 0.125f;
+            oCount = (oCount + 1) & 7;
+            for (size_t o = 0; o < 3; ++o)
+            {
+                if (om[o].lOn) oLfo[o] = oLfoPrev[o] + (oLfoNext[o] - oLfoPrev[o]) * fr;
+                if (om[o].cOn) oCv[o]  = oCvPrev[o] + (oCvNext[o] - oCvPrev[o]) * fr;
+            }
         }
 
         std::array<float, 25> src {};
@@ -2612,7 +2646,7 @@ MonSyntheProcessor::MonSyntheProcessor()
 
     synth.addSound (new SynthSound());
     for (int i = 0; i < 16; ++i)              // 16 voix de polyphonie (les queues longues des nappes en consomment beaucoup)
-        synth.addVoice (new SynthVoice (apvts, bank, modWheel, pressure, seqMod, hostBpm, modCurves));
+        synth.addVoice (new SynthVoice (apvts, bank, modWheel, pressure, seqMod, hostBpm, modCurves, blockBeat));
 }
 
 void MonSyntheProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -2704,6 +2738,11 @@ void MonSyntheProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     hostBpm = bpmNow;
     hostPlaying = playingNow;
     hostPpq = ppqNow;
+    // position en temps pour les courbes SUR LA MESURE : celle de l'hôte quand il joue, sinon une horloge interne
+    if (playingNow)
+        modFreeBeat = ppqNow;
+    blockBeat = modFreeBeat;
+    modFreeBeat += (double) buffer.getNumSamples() / juce::jmax (1.0, getSampleRate()) * bpmNow / 60.0;
 
     synth.setMono (param ("mono") > 0.5f);
     // MIDI learn / correspondances CC -> réglage
@@ -3298,6 +3337,8 @@ juce::ValueTree MonSyntheProcessor::makeState()
     state.appendChild (sequencer.toValueTree(), nullptr);
     state.removeChild (state.getChildWithName ("CURVES"), nullptr);
     state.appendChild (modCurves.toValueTree(), nullptr);
+    state.setProperty ("presetName", getPresetDisplayName(), nullptr);
+    state.setProperty ("factoryIndex", factoryIndex.load(), nullptr);
     return state;
 }
 
@@ -3327,6 +3368,20 @@ void MonSyntheProcessor::applyState (const juce::ValueTree& tree)
     juce::String paths[WavetableBank::numUserTables];
     for (int slot = 0; slot < WavetableBank::numUserTables; ++slot)
         paths[slot] = copy.getProperty ("userTable" + juce::String (slot + 1)).toString();
+
+    // Réglages absents du fichier (preset ou projet d'une version plus ancienne, ou preset de MS1) : valeur par défaut,
+    // sinon ils garderaient la valeur du son précédent
+    for (auto* prm : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+            if (! copy.getChildWithProperty ("id", rp->paramID).isValid())
+                rp->setValueNotifyingHost (rp->getDefaultValue());
+
+    {
+        const auto nm = copy.getProperty ("presetName").toString();
+        setPresetName (nm.isNotEmpty() ? nm : juce::String ("Projet"), (int) copy.getProperty ("factoryIndex", -1));
+        copy.removeProperty ("presetName", nullptr);
+        copy.removeProperty ("factoryIndex", nullptr);
+    }
 
     apvts.replaceState (copy);
 
@@ -3645,6 +3700,7 @@ bool MonSyntheProcessor::savePreset (const juce::String& name)
     if (! dir.createDirectory())
         return false;
 
+    setPresetName (legal, -1);
     if (auto xml = makeState().createXml())
         return xml->writeTo (dir.getChildFile (legal + ".mspreset"));
 
@@ -3660,6 +3716,7 @@ bool MonSyntheProcessor::loadPreset (const juce::String& name)
     if (auto xml = juce::XmlDocument::parse (file))
     {
         applyState (juce::ValueTree::fromXml (*xml));
+        setPresetName (name, -1);
         return true;
     }
 
@@ -3703,7 +3760,7 @@ juce::StringArray MonSyntheProcessor::oscModTargetNames()
 
 juce::StringArray MonSyntheProcessor::curveModeNames()
 {
-    return { "BOUCLE", "UNE FOIS", "ALLER-RETOUR" };
+    return { "BOUCLE", "UNE FOIS", "ALLER-RETOUR", "SUR LA MESURE" };
 }
 
 juce::StringArray MonSyntheProcessor::modTargetNames()
@@ -3770,6 +3827,41 @@ void MonSyntheProcessor::mutateSound (float amount)
         if (rnd.nextFloat() < amount * 0.8f)
             if (auto* rp = apvts.getParameter (id))
                 rp->setValueNotifyingHost (rp->convertTo0to1 ((float) rnd.nextInt (WavetableBank::numTables)));
+
+    // Vue MOD des oscillateurs : les modules déjà branchés bougent (vitesse, durée, quantités) ; de temps en temps,
+    // un module libre de A est branché sur POSITION ou MORPH avec une quantité modérée
+    auto setPlain = [this] (const juce::String& id, float v) { if (auto* rp = apvts.getParameter (id)) rp->setValueNotifyingHost (rp->convertTo0to1 (v)); };
+    auto plain = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
+    for (const char* o : { "A", "B", "C" })
+        for (const juce::String pre : { juce::String ("lfo") + o, juce::String ("cv") + o })
+        {
+            bool used = false;
+            for (int k = 1; k <= 2; ++k)
+            {
+                const auto d = pre + "Dst" + juce::String (k), a = pre + "Amt" + juce::String (k);
+                if ((int) plain (d) > 0 && std::abs (plain (a)) > 0.001f)
+                {
+                    used = true;
+                    if (rnd.nextFloat() < 0.35f + amount)
+                        setPlain (a, juce::jlimit (-1.0f, 1.0f, plain (a) + gauss() * amount * 0.6f));
+                }
+            }
+            if (used && rnd.nextFloat() < 0.35f + amount)
+            {
+                const auto id = pre.startsWith ("lfo") ? pre + "Rate" : pre + "Time";
+                if (auto* rp = apvts.getParameter (id))
+                    rp->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, rp->getValue() + gauss() * amount * 0.5f));
+            }
+        }
+    if (rnd.nextFloat() < amount * 0.5f)
+    {
+        const juce::String pre = rnd.nextBool() ? "lfoA" : "cvA";
+        if ((int) plain (pre + "Dst1") == 0)
+        {
+            setPlain (pre + "Dst1", rnd.nextBool() ? 1.0f : 2.0f);
+            setPlain (pre + "Amt1", (rnd.nextBool() ? 1.0f : -1.0f) * (0.15f + 0.3f * rnd.nextFloat()));
+        }
+    }
 }
 
 void MonSyntheProcessor::loadFactoryPreset (int index)
@@ -3792,6 +3884,8 @@ void MonSyntheProcessor::loadFactoryPreset (int index)
     for (const auto& kv : presets[(size_t) index].values)
         if (auto* rp = apvts.getParameter (kv.first))
             rp->setValueNotifyingHost (rp->convertTo0to1 (kv.second));
+
+    setPresetName (presets[(size_t) index].name, index);
 
     // 3) courbes des oscillateurs : celles du preset, sinon les courbes par défaut
     modCurves.setAllDefault();
