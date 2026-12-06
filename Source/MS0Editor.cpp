@@ -1771,8 +1771,8 @@ struct MS0Editor::Content : public juce::Component
     int oscX0[3] {};
     std::vector<std::unique_ptr<APVTS::ComboBoxAttachment>> comboAtt;
     std::unique_ptr<APVTS::ButtonAttachment> monoAtt;
+    std::unique_ptr<juce::Slider> masterSlider;               // déclaré avant son attachement : détruit après lui (sinon plantage à la fermeture)
     std::unique_ptr<APVTS::SliderAttachment> masterAtt;
-    std::unique_ptr<juce::Slider> masterSlider;
     std::unique_ptr<FilterView> filterView;
     juce::TextButton *prevBtn = nullptr, *nextBtn = nullptr, *presetBtn = nullptr;
     juce::TextButton* modTabBtn[6] {};
