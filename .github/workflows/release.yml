@@ -14,10 +14,12 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - name: Compiler
         run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64 -DMS1_BUILD=${{ github.run_number }}
-          cmake --build build --config Release --parallel
+          cmake -B build -G "Visual Studio 17 2022" -A x64 -DMS2_BUILD=${{ github.run_number }}
+          cmake --build build --config Release --parallel --target MS2_VST3 MS2_Standalone
       - name: Préparer le zip
         shell: bash
         run: |
@@ -27,7 +29,7 @@ jobs:
           cp -r build/MS2_artefacts/Release/VST3/MS2.vst3 "$D/"
           cp build/MS2_artefacts/Release/Standalone/MS2.exe "$D/MS2-Standalone.exe" || true
           cat > "$D/LISEZ-MOI.txt" <<'TXT'
-          MS2 - synthe a table d'onde - ANKS Labs (gratuit)
+          MS2 - synthe hybride MS2 + moteur Surge XT - ANKS Labs (gratuit, licence GPL-3.0)
 
           INSTALLATION (VST3, Windows 64 bits)
           1. Copie le dossier "MS2.vst3" dans :
@@ -39,8 +41,14 @@ jobs:
           1. Lance MS2-Standalone.exe. Au premier lancement, ouvre le menu Options > Audio/MIDI
              et choisis ta sortie audio (et ton clavier MIDI s'il y en a un).
           2. Le clavier est affiche en bas (touches de l'ordinateur : A Z E R T... / Q S D F G...).
-          3. Onglet SEQ (panneau du bas a gauche) : bouton PLAY pour lancer le sequenceur.
+          3. Bouton SEQUENCEUR en haut, puis PLAY pour lancer le sequenceur.
+
+          LICENCE
+          MS2 est un logiciel libre (GPL-3.0). Son moteur est celui de Surge XT
+          (Surge Synth Team, https://github.com/surge-synthesizer/surge).
+          Le code source complet est sur https://github.com/olivershadd-star/MS2
           TXT
+          cp LICENSE "$D/LICENCE-GPL3.txt"
           cp MODE_D_EMPLOI.md "$D/MODE-D-EMPLOI.md"
           7z a "$D.zip" "$D" > /dev/null
           cp "$D/MS2-Standalone.exe" "MS2-Standalone-v$V.exe"

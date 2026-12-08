@@ -1,0 +1,146 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 31bee8d..c6c3746 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -161,6 +161,6 @@ if(SURGE_BUILD_FX AND SURGE_BUILD_XT AND NOT CMAKE_CROSSCOMPILING)
+   surge_make_installers()
+ endif()
+ 
+-if(NOT CMAKE_CROSSCOMPILING AND NOT SURGE_SKIP_JUCE_FOR_RACK)
++if(SURGE_BUILD_XT AND SURGE_BUILD_FX AND NOT CMAKE_CROSSCOMPILING AND NOT SURGE_SKIP_JUCE_FOR_RACK)
+   include(cmake/pluginval.cmake)
+ endif()
+diff --git a/src/common/Parameter.cpp b/src/common/Parameter.cpp
+index 13e9379..1b12013 100644
+--- a/src/common/Parameter.cpp
++++ b/src/common/Parameter.cpp
+@@ -474,6 +474,8 @@ bool Parameter::is_discrete_selection() const
+     case ct_twist_engine:
+     case ct_ensemble_stages:
+     case ct_alias_wave:
++    case ct_ms2_table:
++    case ct_ms2_warp:
+     case ct_wstype:
+     case ct_mscodec:
+     case ct_reverbshape:
+@@ -1176,6 +1178,24 @@ void Parameter::set_type(int ctrltype)
+         val_default.i = 0;
+         break;
+     }
++    case ct_ms2_table:
++    {
++        extern int ms2_table_count();
++        valtype = vt_int;
++        val_min.i = 0;
++        val_max.i = ms2_table_count() - 1;
++        val_default.i = 0;
++        break;
++    }
++    case ct_ms2_warp:
++    {
++        extern int ms2_warp_count();
++        valtype = vt_int;
++        val_min.i = 0;
++        val_max.i = ms2_warp_count() - 1;
++        val_default.i = 0;
++        break;
++    }
+     case ct_alias_wave:
+     {
+         extern int alias_waves_count();
+@@ -4031,6 +4051,18 @@ std::string Parameter::get_display(bool external, float ef) const
+             txt = twist_engine_name(i);
+         }
+         break;
++        case ct_ms2_table:
++        {
++            extern std::string ms2_table_name(int);
++            txt = ms2_table_name(i);
++        }
++        break;
++        case ct_ms2_warp:
++        {
++            extern std::string ms2_warp_name(int);
++            txt = ms2_warp_name(i);
++        }
++        break;
+         case ct_ensemble_stages:
+         {
+             extern std::string ensemble_stage_name(int);
+@@ -4325,6 +4357,8 @@ bool Parameter::can_be_nondestructively_modulated() const
+     case ct_stringosc_excitation_model:
+     case ct_twist_engine:
+     case ct_alias_wave:
++    case ct_ms2_table:
++    case ct_ms2_warp:
+     case ct_fmconfig:
+     case ct_wstype:
+     case ct_fbconfig:
+diff --git a/src/common/Parameter.h b/src/common/Parameter.h
+index e2d0c70..fdd5932 100644
+--- a/src/common/Parameter.h
++++ b/src/common/Parameter.h
+@@ -212,6 +212,8 @@ enum ctrltypes
+     ct_bonsai_sat_filter,
+     ct_bonsai_sat_mode,
+     ct_bonsai_noise_mode,
++    ct_ms2_table, // MS2 : choix de la table d'onde
++    ct_ms2_warp,  // MS2 : mode de deformation de phase
+ 
+     num_ctrltypes,
+ };
+diff --git a/src/common/SurgeStorage.h b/src/common/SurgeStorage.h
+index 958be04..42667f5 100644
+--- a/src/common/SurgeStorage.h
++++ b/src/common/SurgeStorage.h
+@@ -278,6 +278,7 @@ enum osc_type
+     ot_string, // #9
+     ot_twist,  // #10
+     ot_alias,  // #11
++    ot_ms2,    // #12 : MS2 (ANKS Labs) - tables d'onde MS2, MORPH sur 3 tables, WARP
+     // ot_phasedist,
+     // ot_chaos,
+     // ot_FM4,
+@@ -288,11 +289,13 @@ enum osc_type
+ const char osc_type_names[n_osc_types][24] = {"Classic",  "Sine",   "Wavetable", "S&H Noise",
+                                               "Audio In", "FM3",    "FM2",       "Window",
+                                               "Modern",   "String", "Twist",     "Alias",
++                                              "MS2",
+                                               /*, "Phase Distortion", "Chaos", "FM4"*/};
+ 
+ const char osc_type_shortnames[n_osc_types][24] = {"Classic",  "Sine",   "WT",    "S&H Noise",
+                                                    "Audio In", "FM3",    "FM2",   "Window",
+                                                    "Modern",   "String", "Twist", "Alias",
++                                                   "MS2",
+                                                    /*, "PD", "Chaos", "FM4"*/};
+ 
+ const char window_names[9][16] = {
+diff --git a/src/common/dsp/Oscillator.cpp b/src/common/dsp/Oscillator.cpp
+index 9df63af..9e0cc1a 100644
+--- a/src/common/dsp/Oscillator.cpp
++++ b/src/common/dsp/Oscillator.cpp
+@@ -37,6 +37,7 @@
+ #include "TwistOscillator.h"
+ #include "WavetableOscillator.h"
+ #include "WindowOscillator.h"
++#include "MS2Oscillator.h"
+ #include <utility>
+ 
+ using namespace std;
+@@ -63,6 +64,7 @@ Oscillator *spawn_osc(int osctype, SurgeStorage *storage, OscillatorStorage *osc
+         S(StringOscillator);
+         S(TwistOscillator);
+         S(AliasOscillator);
++        S(MS2Oscillator);
+ 
+         checkSizes = false;
+ 
+@@ -117,6 +119,8 @@ Oscillator *spawn_osc(int osctype, SurgeStorage *storage, OscillatorStorage *osc
+         return new (onto) TwistOscillator(storage, oscdata, localcopy);
+     case ot_alias:
+         return new (onto) AliasOscillator(storage, oscdata, localcopy);
++    case ot_ms2:
++        return new (onto) MS2Oscillator(storage, oscdata, localcopy);
+     case ot_sine:
+     default:
+         return new (onto) SineOscillator(storage, oscdata, localcopy);

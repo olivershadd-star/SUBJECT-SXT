@@ -1,4 +1,5 @@
 name: Preset check
+# Rend chaque preset d'usine hors ligne ; signale niveau, silence, saturation, valeurs invalides.
 on:
   workflow_dispatch:
 jobs:
@@ -6,14 +7,11 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -B build -G "Visual Studio 17 2022" -A x64
-      - run: cmake --build build --config Release --target PresetCheck --parallel
-      - name: Mesure
-        shell: bash
-        run: |
-          f=$(find build -name PresetCheck.exe | head -1)
-          "$f" | tee report.txt
-      - uses: actions/upload-artifact@v4
         with:
-          name: preset-report
-          path: report.txt
+          submodules: recursive
+      - name: Compiler l'outil
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel --target MS2Tool
+      - name: Verifier les presets
+        run: build/MS2Tool_artefacts/Release/MS2Tool.exe check

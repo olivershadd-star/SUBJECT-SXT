@@ -1,4 +1,5 @@
 name: Snapshots
+# Captures de la page cockpit (page MODULATION et page SEQUENCEUR).
 on:
   workflow_dispatch:
 jobs:
@@ -6,19 +7,15 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -B build -G "Visual Studio 17 2022" -A x64
-      - run: cmake --build build --config Release --target Snapshot --parallel
-      - name: Capture
-        shell: bash
+        with:
+          submodules: recursive
+      - name: Compiler l'outil
         run: |
-          mkdir out && cd out
-          f=$(find ../build -name Snapshot.exe | head -1)
-          "$f"
-      - name: Dump base64
-        shell: bash
-        run: |
-          for f in out/*.png; do echo "BEGIN64 $(basename $f)"; base64 -w 200 "$f"; echo "END64"; done
+          cmake -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release --parallel --target MS2Tool
+      - name: Captures
+        run: build/MS2Tool_artefacts/Release/MS2Tool.exe snap snaps
       - uses: actions/upload-artifact@v4
         with:
           name: snapshots
-          path: out/*.png
+          path: snaps/
