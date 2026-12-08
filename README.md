@@ -71,3 +71,9 @@ git clone --recursive https://github.com/olivershadd-star/MS2
 cmake -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --target MS2_VST3 MS2_Standalone
 ```
+
+## Attribution / Paternité
+
+**Aniki Shad / ANKS Labs — MS2.** Si vous réutilisez les contributions originales d'ANKS Labs lorsque la licence le permet, merci de citer leur auteur et [le projet source](https://github.com/olivershadd-star/MS2). Respectez les licences et crédits des tiers. Cette mention ne change pas la licence du dépôt.
+
+If you reuse original ANKS Labs contributions where permitted, please credit **Aniki Shad / ANKS Labs** and link to the original project. Preserve third-party notices and applicable licences. This notice does not grant additional rights or change the project's licence.
