@@ -81,9 +81,7 @@ target_sources(MS2 PRIVATE
   Source/MS2Sequencer.cpp
   Source/MS2Legacy.cpp)
 
-if(MSVC)
-  target_compile_options(MS2 PRIVATE /utf-8)
-endif()
+
 target_compile_definitions(MS2 PRIVATE
   MS2_VERSION_TEXT="v${PROJECT_VERSION} b${MS2_BUILD}"
   JUCE_VST3_CAN_REPLACE_VST2=0)
@@ -125,4 +123,12 @@ target_link_libraries(MS2Tool PRIVATE
   juce::juce_audio_processors)
 if(MS2_DEBUG_TOOL)
   target_compile_options(MS2Tool PRIVATE -g -O0)
+endif()
+
+if(MSVC)
+  # mêmes options que Surge XT sous Windows
+  foreach(t MS2 MS2Tool)
+    target_compile_options(${t} PRIVATE /utf-8 /Zc:__cplusplus /Zc:alignedNew /bigobj /MP /Zc:char8_t- /wd4244 /wd4305 /wd4267 /wd4018)
+    target_compile_definitions(${t} PRIVATE _SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING)
+  endforeach()
 endif()
