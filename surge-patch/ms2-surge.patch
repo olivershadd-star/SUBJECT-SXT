@@ -1,3 +1,16 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5516f9a..fd66296 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -157,7 +157,7 @@ endif()
+ 
+ if(MSVC)
+   add_compile_options(
+-    -WX       # treat all warnings as errors
++    $<$<NOT:$<BOOL:${SURGE_SKIP_WERROR}>>:-WX>       # treat all warnings as errors (sauf SURGE_SKIP_WERROR, MS2)
+ 
+     # MSVC-only warnings, Clang-cl silently ignores these
+     /wd4244   # float to double
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
 index 31bee8d..c6c3746 100644
 --- a/src/CMakeLists.txt
