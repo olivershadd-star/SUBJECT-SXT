@@ -491,3 +491,6 @@ void MS2Processor::mutate (float amount)
             r.depth *= juce::jlimit (-1.0f, 2.0f, 1.0f + gauss() * amount);
     setPresetName (getPresetDisplayName().upToFirstOccurrenceOf (" *", false, false) + " *", -1);
 }
+
+// point d'entrée du plugin
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new MS2Processor(); }
