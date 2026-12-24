@@ -308,6 +308,79 @@ void MS2Processor::loadFactoryPreset (int i)
     setPresetName (getFactoryPresetName (i), i);
 }
 
+//==============================================================================
+// Bibliothèque de presets Surge XT
+//==============================================================================
+juce::File MS2Processor::libraryFolder()
+{
+    const juce::String sub = "Presets Surge";
+    const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+    juce::Array<juce::File> where;
+    // plugin VST3 : MS2.vst3/Contents/x86_64-win/MS2.vst3 -> MS2.vst3/Contents/Resources/Presets Surge
+    where.add (exe.getParentDirectory().getParentDirectory().getChildFile ("Resources").getChildFile (sub));
+    // application autonome : à côté de l'exe, ou dans le MS2.vst3 posé à côté (zip), ou dans le VST3 installé
+    where.add (exe.getParentDirectory().getChildFile (sub));
+    where.add (exe.getParentDirectory().getChildFile ("MS2.vst3").getChildFile ("Contents").getChildFile ("Resources").getChildFile (sub));
+    where.add (juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("Common Files").getChildFile ("VST3")
+                   .getChildFile ("MS2.vst3").getChildFile ("Contents").getChildFile ("Resources").getChildFile (sub));
+    where.add (getPresetDirectory().getParentDirectory().getChildFile (sub));
+    for (auto& w : where)
+        if (w.getChildFile ("liste.tsv").existsAsFile())
+            return w;
+    return {};
+}
+
+const std::vector<MS2Processor::LibraryEntry>& MS2Processor::library()
+{
+    static const std::vector<LibraryEntry> lib = []
+    {
+        std::vector<LibraryEntry> v;
+        const auto dir = libraryFolder();
+        if (dir == juce::File()) return v;
+        juce::StringArray lines;
+        dir.getChildFile ("liste.tsv").readLines (lines);
+        for (auto& l : lines)
+        {
+            if (l.startsWith ("#") || l.trim().isEmpty()) continue;
+            auto f = juce::StringArray::fromTokens (l, "\t", "");
+            if (f.size() < 4) continue;
+            auto file = dir.getChildFile (f[3]);
+            if (file.existsAsFile())
+                v.push_back ({ f[0], f[1], f[2], file });
+        }
+        return v;
+    }();
+    return lib;
+}
+
+void MS2Processor::loadLibraryPreset (int i)
+{
+    const auto& lib = library();
+    if (! juce::isPositiveAndBelow (i, (int) lib.size()))
+        return;
+    juce::MemoryBlock mb;
+    if (! lib[(size_t) i].file.loadFileAsData (mb) || mb.getSize() < 60)
+        return;
+    // en-tête « fxp » de Surge (60 octets) : CcnK ... FPCh ... cjs3, puis la taille du son
+    auto* d = static_cast<const unsigned char*> (mb.getData());
+    auto be32 = [d] (int o) { return (juce::uint32) ((d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3]); };
+    if (memcmp (d, "CcnK", 4) != 0 || memcmp (d + 8, "FPCh", 4) != 0 || memcmp (d + 16, "cjs3", 4) != 0)
+        return;
+    const auto size = (size_t) be32 (56);
+    if (size == 0 || 60 + size > mb.getSize())
+        return;
+    loadRawAsync (juce::MemoryBlock (d + 60, size));
+    seq.on = false;
+    setPresetName (lib[(size_t) i].name, getNumFactoryPresets() + i);
+}
+
+void MS2Processor::loadAnyPreset (int g)
+{
+    const int n = getNumFactoryPresets();
+    if (g < n) loadFactoryPreset (g);
+    else loadLibraryPreset (g - n);
+}
+
 juce::MemoryBlock MS2Processor::makeState()
 {
     juce::XmlElement xml ("MS2");

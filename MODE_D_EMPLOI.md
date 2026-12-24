@@ -123,6 +123,7 @@ Bouton **SEQUENCEUR** en haut. La grille fait jusqu'à 4 mesures de 16 pas.
 
 ## 10. Presets, VARIER, compatibilité
 
+- **SURGE** (dans le menu des presets) : 2 383 sons de Surge XT, rangés par **famille** (BASSES, SÉQUENCES / ARPÈGES, RYTHMES, PERCUSSIONS, LEADS, NAPPES, ATMOSPHÈRES / AMBIENT, FX / TEXTURES, PLUCKS, ACCORDS, EXPÉRIMENTAL, CLAVIERS, POLYSYNTHS) puis par **auteur**. Les flèches `<` `>` continuent dans ces sons après ceux de MS2. Certains utilisent les deux scènes de Surge (deux sons superposés) : ils jouent normalement, mais le cockpit ne montre que le premier. Ils sont dans le dossier `MS2.vst3\Contents\Resources\Presets Surge` : l'application autonome les trouve si elle est posée à côté du dossier MS2.vst3, ou si le VST3 est installé.
 - **MES PRESETS** (dans le menu des presets) : enregistrer le son actuel, rouvrir tes sons, ouvrir le dossier (Documents\ANKS Labs\MS2\Presets).
 - Les presets que tu avais enregistrés avec MS2 0.x (fichiers `.mspreset`) apparaissent aussi dans MES PRESETS : ils sont **convertis** au chargement.
 - Les **projets Ableton** faits avec MS2 0.x se rouvrent : le son est converti vers le nouveau moteur. Il ne sera pas identique au son d'origine (filtres et mixage différents) ; il est dans le même esprit.

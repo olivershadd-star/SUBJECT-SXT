@@ -1,11 +1,12 @@
 // MS2 (ANKS Labs) : outil de vérification hors plugin. GPL-3.0-or-later.
 //   MS2Tool check            : rend chaque preset d'usine (2 notes) et signale niveau, silence, saturation, valeurs invalides
+//   MS2Tool surge            : idem pour la bibliotheque de presets Surge (n'affiche que les sons a revoir)
 //   MS2Tool snap <dossier>   : captures de la page cockpit
 #include "MS2Processor.h"
 #include "MS2Editor.h"
 #include <cstdio>
 
-static int check()
+static int check (bool surge)
 {
     MS2Processor proc;
     const double sr = 48000.0;
@@ -14,9 +15,13 @@ static int check()
     proc.prepareToPlay (sr, block);
     int problems = 0;
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
-    for (int p = 0; p < MS2Processor::getNumFactoryPresets(); ++p)
+    const int nf = MS2Processor::getNumFactoryPresets();
+    const auto& lib = MS2Processor::library();
+    const int first = surge ? nf : 0, last = surge ? nf + (int) lib.size() : nf;
+    if (surge) std::printf ("bibliotheque Surge : %s, %d sons\n", MS2Processor::libraryFolder().getFullPathName().toRawUTF8(), (int) lib.size());
+    for (int p = first; p < last; ++p)
     {
-        proc.loadFactoryPreset (p);
+        proc.loadAnyPreset (p);
         juce::AudioBuffer<float> buf (2, block);
         // laisse le chargement se faire et le son précédent s'éteindre
         for (int b = 0; b < 40; ++b) { juce::MidiBuffer m; buf.clear(); proc.processBlock (buf, m); }
@@ -47,10 +52,12 @@ static int check()
         else if (db > -10.0) flag = "FORT";
         else if (db < -32.0) flag = "FAIBLE";
         if (flag.isNotEmpty()) ++problems;
-        std::printf ("%2d %-22s %-9s pic %.3f  rms %6.1f dB  %s\n", p, MS2Processor::getFactoryPresetName (p).toRawUTF8(),
-                     MS2Processor::getFactoryPresetCategory (p).toRawUTF8(), pk, db, flag.toRawUTF8());
+        const auto nm = p < nf ? MS2Processor::getFactoryPresetName (p) : lib[(size_t) (p - nf)].name;
+        const auto cat = p < nf ? MS2Processor::getFactoryPresetCategory (p) : lib[(size_t) (p - nf)].family;
+        if (flag.isNotEmpty() || ! surge)
+            std::printf ("%4d %-28s %-12s pic %.3f  rms %6.1f dB  %s\n", p, nm.toRawUTF8(), cat.toRawUTF8(), pk, db, flag.toRawUTF8());
     }
-    std::printf ("%d presets, %d a revoir, %.1f s\n", MS2Processor::getNumFactoryPresets(), problems,
+    std::printf ("%d presets, %d a revoir, %.1f s\n", last - first, problems,
                  (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0);
     return 0;
 }
@@ -83,5 +90,6 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     const juce::String mode = argc > 1 ? argv[1] : "check";
     if (mode == "snap") return snap (argc > 2 ? argv[2] : "snaps");
-    return check();
+    if (mode == "surge") return check (true);
+    return check (false);
 }

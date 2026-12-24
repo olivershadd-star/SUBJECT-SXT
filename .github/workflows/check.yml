@@ -15,3 +15,8 @@ jobs:
           cmake --build build --config Release --parallel --target MS2Tool
       - name: Verifier les presets
         run: build/MS2Tool_artefacts/Release/MS2Tool.exe check
+      - name: Verifier les presets Surge
+        shell: bash
+        run: |
+          python surge-presets/copier.py libs/surge/resources/data surge-presets/liste.tsv "build/MS2Tool_artefacts/Release/Presets Surge"
+          build/MS2Tool_artefacts/Release/MS2Tool.exe surge

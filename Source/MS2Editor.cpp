@@ -712,9 +712,9 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
     //==========================================================================
     void stepPreset (int d)
     {
-        const int n = MS2Processor::getNumFactoryPresets();
+        const int n = proc.getNumAllPresets();
         const int cur = proc.getFactoryIndex();
-        proc.loadFactoryPreset (cur < 0 ? (d > 0 ? 0 : n - 1) : (cur + d + n) % n);
+        proc.loadAnyPreset (cur < 0 ? (d > 0 ? 0 : n - 1) : (cur + d + n) % n);
     }
     void mutate (bool strong)
     {
@@ -751,10 +751,42 @@ struct MS2Editor::Content : public juce::Component, public juce::DragAndDropCont
                     sub.addItem (1 + i, MS2Processor::getFactoryPresetName (i), true, i == proc.getFactoryIndex());
             menu.addSubMenu (c, sub);
         }
+        // bibliothèque Surge : famille > auteur > sons
+        {
+            const auto& lib = MS2Processor::library();
+            const int nf = MS2Processor::getNumFactoryPresets();
+            juce::PopupMenu surgeMenu;
+            if (lib.empty())
+                surgeMenu.addItem (19998, "(dossier Presets Surge introuvable)", false);
+            size_t i = 0;
+            while (i < lib.size())
+            {
+                const auto fam = lib[i].family;
+                juce::PopupMenu famMenu;
+                int famCount = 0;
+                while (i < lib.size() && lib[i].family == fam)
+                {
+                    const auto author = lib[i].author;
+                    juce::PopupMenu authMenu;
+                    int c = 0;
+                    while (i < lib.size() && lib[i].family == fam && lib[i].author == author)
+                    {
+                        authMenu.addItem (100000 + (int) i, lib[i].name, true, proc.getFactoryIndex() == nf + (int) i);
+                        ++i; ++c;
+                    }
+                    famMenu.addSubMenu (author + "  (" + juce::String (c) + ")", authMenu);
+                    famCount += c;
+                }
+                surgeMenu.addSubMenu (fam + "  (" + juce::String (famCount) + ")", famMenu);
+            }
+            menu.addSeparator();
+            menu.addSubMenu ("SURGE  (" + juce::String ((int) lib.size()) + " sons)", surgeMenu);
+        }
         juce::Component::SafePointer<Content> safe (this);
         menu.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r)
         {
             if (safe == nullptr || r <= 0) return;
+            if (r >= 100000) { safe->proc.loadLibraryPreset (r - 100000); return; }
             if (r == 19001) { safe->saveDialog(); return; }
             if (r == 19002) { auto d = MS2Processor::getPresetDirectory(); d.createDirectory(); d.startAsProcess(); return; }
             if (r > 20000)

@@ -101,6 +101,14 @@ public:
     bool loadPreset (const juce::String& name);
     void mutate (float amount);                                   // VARIER
 
+    // Bibliothèque de presets Surge XT (dossier « Presets Surge » livré avec MS2) : famille > auteur > nom
+    struct LibraryEntry { juce::String family, author, name; juce::File file; };
+    static const std::vector<LibraryEntry>& library();
+    static juce::File libraryFolder();                           // dossier trouvé (ou fichier inexistant)
+    void loadLibraryPreset (int i);
+    int getNumAllPresets() const { return getNumFactoryPresets() + (int) library().size(); }
+    void loadAnyPreset (int globalIndex);                         // 0..usine-1 : sons MS2 ; ensuite : bibliothèque Surge
+
     // --- Séquenceur MS2, clavier à l'écran, contrôleur
     MS2Sequencer seq;
     juce::MidiKeyboardState keyboardState;

@@ -27,6 +27,7 @@ jobs:
           D="MS2-v$V-Windows"
           mkdir -p "$D"
           cp -r build/MS2_artefacts/Release/VST3/MS2.vst3 "$D/"
+          python surge-presets/copier.py libs/surge/resources/data surge-presets/liste.tsv "$D/MS2.vst3/Contents/Resources/Presets Surge"
           cp build/MS2_artefacts/Release/Standalone/MS2.exe "$D/MS2-Standalone.exe" || true
           cat > "$D/LISEZ-MOI.txt" <<'TXT'
           MS2 - synthe hybride MS2 + moteur Surge XT - ANKS Labs (gratuit, licence GPL-3.0)
@@ -42,6 +43,14 @@ jobs:
              et choisis ta sortie audio (et ton clavier MIDI s'il y en a un).
           2. Le clavier est affiche en bas (touches de l'ordinateur : A Z E R T... / Q S D F G...).
           3. Bouton SEQUENCEUR en haut, puis PLAY pour lancer le sequenceur.
+          4. Garde MS2-Standalone.exe a cote du dossier MS2.vst3 (ou installe le VST3) :
+             c'est dans MS2.vst3 que se trouvent les presets Surge.
+
+          PRESETS SURGE
+          2386 sons de Surge XT (basses, sequences, rythmes, percussions, leads, nappes,
+          atmospheres, textures...) sont ranges dans MS2.vst3\Contents\Resources\Presets Surge.
+          Dans MS2 : clic sur le nom du preset > SURGE > famille > auteur.
+          Ces sons sont ceux de Surge XT et de leurs auteurs (licence GPL-3.0 / CC0 selon les banques).
 
           LICENCE
           MS2 est un logiciel libre (GPL-3.0). Son moteur est celui de Surge XT
@@ -60,7 +69,7 @@ jobs:
           V="${{ github.event.inputs.version }}"
           gh release create "v$V" "MS2-v$V-Windows.zip" "MS2-Standalone-v$V.exe" --title "MS2 v$V" --latest \
             --notes "## Quoi telecharger
-          - **MS2-Standalone-v$V.exe** : l'application autonome. Tu la telecharges, tu la lances, rien a installer.
-          - **MS2-v$V-Windows.zip** : le plugin VST3 pour Ableton (copie le dossier MS2.vst3 dans C:\\Program Files\\Common Files\\VST3, puis Rescan dans Ableton). Un LISEZ-MOI est dedans.
+          - **MS2-Standalone-v$V.exe** : l'application autonome seule, sans les presets Surge (pour les avoir, prends le zip).
+          - **MS2-v$V-Windows.zip** : le plugin VST3 pour Ableton + l'application autonome + 2386 presets Surge (copie le dossier MS2.vst3 dans C:\\Program Files\\Common Files\\VST3, puis Rescan dans Ableton). Un LISEZ-MOI est dedans.
 
           Build ${{ github.run_number }}."

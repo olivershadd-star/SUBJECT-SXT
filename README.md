@@ -17,6 +17,7 @@ MS2 est pensé pour l'électro, la techno et l'industriel : basses, textures, na
 - **Une seule page « cockpit »** à la MS2 : on module en **glissant une source sur un potard**.
 - **Le séquenceur de MS2** (jusqu'à 64 pas, 8 motifs, voie MOD) et le clavier à l'écran.
 - **65 presets d'usine** : les 56 sons de MS2 0.6 convertis + 8 sons **HYBRIDE** + Init. Tes anciens projets et presets MS2 se rouvrent (convertis).
+- **2 383 presets de Surge XT** choisis pour la techno, l'indus, l'électro, l'EBM, l'ambient et l'IDM (basses, séquences, rythmes, percussions, leads, nappes, atmosphères, textures…), rangés par famille puis par auteur. Ils sonnent comme dans Surge, puisque c'est le même moteur. Sont écartés : les imitations d'instruments acoustiques, la modélisation physique, les sons qui ont besoin d'une entrée audio.
 - **Gratuit**, sans banque de sons. Dans Ableton, il apparaît sous *Plug-ins > VST3 > ANKS Labs*.
 
 ## Installer en 3 étapes
@@ -54,6 +55,7 @@ Tous les réglages du moteur sont automatisables dans Ableton.
 | Version | Contenu |
 |---|---|
 | **1.0.0** | **Refonte hybride** : le moteur devient celui de Surge XT 1.3.4. L'oscillateur MS2 est intégré au moteur ; nouvelle page cockpit (types d'oscillateur, 2 filtres, waveshaper, 12 LFO, 4 effets, sources à glisser) ; séquenceur MS2 conservé ; 56 sons de MS2 0.6 convertis + 8 sons HYBRIDE ; anciens projets et presets convertis au chargement. Licence GPL-3.0. |
+| **1.0.1** | **Presets Surge** : 2 383 sons de Surge XT intégrés (menu SURGE > famille > auteur), livrés dans le zip. |
 | 0.6.1 | Nom du preset relu, MES PRESETS, VARIER, courbe SUR LA MESURE, copier / coller de courbe. |
 | 0.6.0 | Vue MOD sur chaque oscillateur (LFO + courbe à points), presets MOUVANT. |
 | 0.5.x | Oscillateur C, MORPH sur 3 tables. Renommage MS0 → MS2. |
